@@ -1,3 +1,11 @@
+## 3.19.5 (BUILD-1410) - 2026-11-29
+
+### Bug Fixes
+- **Truyện Dịch và ZetTruyen không kết nối được**: nhà mạng Việt Nam chặn tên miền cũ của hai nguồn này. Truyện Dịch chuyển sang `truyendich.us`, ZetTruyen chuyển sang `www.zettruyen6.com`. Truyện đã lưu trong Tủ truyện và Lịch sử đọc trên tên miền cũ tự mở từ tên miền mới, không cần thêm lại. Nếu bạn đã tự đặt tên miền cho hai nguồn này trong "Quản lý nguồn", hãy xóa hoặc đổi sang tên miền mới.
+
+### Tests
+- `spec/source_domains_test.lua`: URL truyện và chương ZetTruyen trên `zettruyen4`/`zettruyen5` và Truyện Dịch trên `.space`/`.ai` được gửi tới tên miền mới; tên miền người dùng tự đặt giữ nguyên.
+
 ## 3.19.4 (BUILD-1409) - 2026-11-29
 
 ### Bug Fixes

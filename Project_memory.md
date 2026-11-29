@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.4` (`BUILD-1409`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.5` (`BUILD-1410`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -102,7 +102,7 @@ flowchart TD
 | `truyenfull` | Truyện Full | `https://truyenfull.io` | Text | HTML Regex | Nguồn phổ biến, hỗ trợ pagination regex |
 | `truyenqq` | Truyện QQ | `https://truyenqqto.com` | Comic | HTML Regex | Truyện tranh, cào danh sách ảnh chương |
 | `dualeo` | Dưa Leo Truyện | `https://dualeotruyen5.com` | Comic | HTML Regex | Truyện tranh |
-| `truyendich` | Truyện Dịch | `https://truyendich.space` | Text | JSON API + HTML | Tìm kiếm qua `/api/novels/search` (HTML render phía client); `.ai`/`.fit` bị chặn TLS từ VN nên dùng `.space`, URL cũ tự đổi |
+| `truyendich` | Truyện Dịch | `https://truyendich.us` | Text | JSON API + HTML | Tìm kiếm qua `/api/novels/search` (HTML render phía client); `.ai`/`.fit`/`.space` bị nhà mạng VN chặn nên dùng `.us`, URL cũ tự đổi |
 | `cbunu` | Cbunu | `https://cucbongunu.com` | Text | HTML + Session | Cần quản lý Set-Cookie trang chủ |
 | `haccbl` | Hắc Cbl | `https://haccbl.top` | Text | HTML + AES/PBKDF2 | Giải mã nội dung chương mã hóa JS |
 | `giatocvuongtai` | Gia Tộc Vương Tài | `https://giatocvuongtai.com` | Text | JSON/HTML | Parse JSON metadata |
@@ -342,6 +342,12 @@ flowchart TD
 - `SearchService:search` chỉ thử lại tuần tự khi có đúng một nguồn lỗi TLS, nên MangaDex không bao giờ được thử lại và người dùng thấy "không có kết quả từ MangaDex".
 - Sửa: thử lại tuần tự tối đa `tls_retry_limit = 3` nguồn lỗi TLS theo thứ tự nguồn, trước mỗi lần thử kiểm tra hạn giờ `search_deadline`.
 - Bài học: khi thêm nguồn có nhiều instance dùng chung một máy chủ (như vi/en), mọi logic "chỉ khi một nguồn lỗi" đều sẽ bị né. Kiểm tra trên máy thật bằng tìm trên tất cả nguồn, không chỉ tìm trong nguồn.
+
+### 4.45. Đổi tên miền Truyện Dịch và ZetTruyen bị nhà mạng chặn (BUILD-1410)
+- Ngày 29/11 cả hai nguồn không kết nối được. Kiểm tra từ VN: TCP tới IP Cloudflare vẫn nối, nhưng TLS ClientHello (và HTTP thường) có tên miền `truyendich.space` hay `www.zettruyen4.com` bị treo tới hết hạn giờ; cùng IP đó với SNI khác thì chạy. Đây là nhà mạng chặn theo SNI/Host, không phải lỗi plugin hay lỗi TLS chập chờn ở mục 4.44.
+- Sửa: Truyện Dịch sang `https://truyendich.us` (`www.truyendich.us` không phân giải được), thêm `.space` vào danh sách tên miền cũ tự đổi. ZetTruyen sang `https://www.zettruyen6.com`; URL đã lưu trên mọi tên miền `zettruyenN.com` cũ được gửi tới `base_url` hiện tại (các tên miền là cùng ứng dụng, cùng slug và API `/api/comics/<slug>/chapters`), tên miền khác người dùng tự đặt giữ nguyên. Spec: `spec/source_domains_test.lua`.
+- Loại bỏ: `truyendich.vn`/`.cc`/`.pro` và `www.zettruyen.net` là trang khác hoặc trả 404.
+- Bài học: nguồn "không kết nối được" mà TCP vẫn nối thì thử `curl -v --resolve <tên miền>:443:<IP>` và so với SNI khác trên cùng IP để phân biệt bị chặn SNI. Tên miền mới thường có trong ghi chú phát hành của ứng dụng đọc truyện khác hoặc trang của chính nguồn. Người dùng đã tự đặt tên miền trong "Quản lý nguồn" thì tên miền đó vẫn được ưu tiên hơn mặc định mới.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

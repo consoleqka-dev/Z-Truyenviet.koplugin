@@ -6,15 +6,24 @@ local Source = {
     id = "zettruyen",
     name = "ZetTruyen",
     kind = "comic",
-    base_url = "https://www.zettruyen4.com",
+    base_url = "https://www.zettruyen6.com",
     reversed_chapters = false,
 }
 
--- ZetTruyen đổi tên miền theo số (zettruyen4, zettruyen5...). Truyện đã lưu
--- phải tải từ đúng tên miền trong URL của nó; truyện mới dùng base_url (có thể
--- đổi trong Cài đặt nguồn).
+-- ZetTruyen đổi tên miền theo số (zettruyen4, zettruyen6...) và nhà mạng VN
+-- chặn tên miền cũ. Các tên miền là cùng một ứng dụng, cùng slug truyện, nên
+-- URL đã lưu (Tủ truyện, lịch sử) trên tên miền zettruyenN cũ được chuyển sang
+-- base_url hiện tại. Tên miền khác (người dùng tự đặt) giữ nguyên.
+local function currentUrl(url)
+    if type(url) ~= "string" then
+        return url
+    end
+    local rewritten = url:gsub("^https?://[%w%.]*zettruyen%d*%.com", Source.base_url, 1)
+    return rewritten
+end
+
 local function siteOf(url)
-    return tostring(url or ""):match("^(https?://[^/]+)") or Source.base_url
+    return currentUrl(tostring(url or "")):match("^(https?://[^/]+)") or Source.base_url
 end
 
 -- CDN ảnh (cdnX.zetimage.com, sau Cloudflare) trả 403 nếu thiếu Referer của
@@ -230,7 +239,7 @@ function Source:parseStoryDetails(html)
 end
 
 function Source:getStoryDetails(story)
-    local html, err = Http:get(story.url, pageHeaders(siteOf(story.url)))
+    local html, err = Http:get(currentUrl(story.url), pageHeaders(siteOf(story.url)))
     if not html then
         return nil, err
     end
@@ -332,7 +341,7 @@ function Source:parseChapter(html, chapter)
 end
 
 function Source:getChapter(chapter)
-    local html, err = Http:get(chapter.url, pageHeaders(siteOf(chapter.url)))
+    local html, err = Http:get(currentUrl(chapter.url), pageHeaders(siteOf(chapter.url)))
     if not html then
         return nil, err
     end

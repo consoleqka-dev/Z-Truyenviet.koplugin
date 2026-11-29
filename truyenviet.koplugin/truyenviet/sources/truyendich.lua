@@ -6,8 +6,8 @@ local Source = {
     id = "truyendich",
     name = "Truyendich",
     kind = "text",
-    -- .ai/.fit bị chặn TLS từ VN; .space là bản sao cùng ứng dụng.
-    base_url = "https://truyendich.space",
+    -- .ai/.fit/.space bị nhà mạng VN chặn theo SNI; .us là bản sao cùng ứng dụng.
+    base_url = "https://truyendich.us",
     max_concurrent = 2,
 }
 
@@ -17,7 +17,8 @@ local function currentUrl(url)
         return url
     end
     return (url:gsub("^https?://truyendich%.ai", Source.base_url)
-        :gsub("^https?://truyendich%.fit", Source.base_url))
+        :gsub("^https?://truyendich%.fit", Source.base_url)
+        :gsub("^https?://truyendich%.space", Source.base_url))
 end
 
 local function requestHeaders(referer)
