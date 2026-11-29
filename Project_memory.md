@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.3` (`BUILD-1408`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.4` (`BUILD-1409`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -336,6 +336,12 @@ flowchart TD
 - Trên Boox Poke3, kernel autosleep (`sys.onyx.idledelay=3000`) cho CPU ngủ 3 s sau lần chạm cuối, nên tải nền khi rút sạc chậm khoảng 5 lần. Bật "Keep screen on" của KOReader cả ngày thì khắc phục được, nhưng đo batterystats cho thấy pin tụt 2–4,4%/giờ, so với 0,2–0,5%/giờ khi không giữ màn hình.
 - `DownloadJob.start` gọi `android.timeout.set(-1)` (`AKEEP_SCREEN_ON_ENABLED`, launcher đặt `FLAG_KEEP_SCREEN_ON`). `finish` (xong, lỗi, hủy, treo, Exit) trả lại giá trị `android_screen_timeout` theo đúng logic khởi động của `frontend/device/android/device.lua`: số dương chỉ áp dụng khi có quyền `settings`, ngược lại về `0` (cài đặt hệ thống).
 - Không đụng tới màn hình khi người dùng đã chọn Keep screen on (`-1`) hoặc khi `android.needsWakelocks()` (KOReader tự giữ màn hình). Ngoài Android thì `require("android")` lỗi và mọi thứ là no-op.
+
+### 4.44. Thử lại nhiều nguồn lỗi TLS khi tìm trên tất cả nguồn (BUILD-1409)
+- Trên Boox, handshake TLS trong đường async (copas) thỉnh thoảng bị server reset (`copas.lua:878: TLS/SSL handshake failed: Connection reset by peer`), trong khi duyệt danh sách và tìm trong một nguồn (đường đồng bộ) vẫn chạy. Log từ 28/10 đến 12/11 cho thấy mọi lần `api.mangadex.org` lỗi đều là hai dòng cùng một giây, vì hai nguồn MangaDex (vi, en) dùng chung máy chủ. Ngày 29/11 cũng gặp truyendich và zettruyen lỗi cùng lúc.
+- `SearchService:search` chỉ thử lại tuần tự khi có đúng một nguồn lỗi TLS, nên MangaDex không bao giờ được thử lại và người dùng thấy "không có kết quả từ MangaDex".
+- Sửa: thử lại tuần tự tối đa `tls_retry_limit = 3` nguồn lỗi TLS theo thứ tự nguồn, trước mỗi lần thử kiểm tra hạn giờ `search_deadline`.
+- Bài học: khi thêm nguồn có nhiều instance dùng chung một máy chủ (như vi/en), mọi logic "chỉ khi một nguồn lỗi" đều sẽ bị né. Kiểm tra trên máy thật bằng tìm trên tất cả nguồn, không chỉ tìm trong nguồn.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

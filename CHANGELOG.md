@@ -1,3 +1,11 @@
+## 3.19.4 (BUILD-1409) - 2026-11-29
+
+### Bug Fixes
+- **Tìm trên tất cả nguồn đôi khi thiếu kết quả MangaDex**: trên máy Android cũ, kết nối bảo mật tới một số trang thỉnh thoảng bị ngắt khi nhiều nguồn tìm cùng lúc. Trước đây plugin chỉ thử lại khi có đúng một nguồn bị lỗi này, mà hai nguồn MangaDex (Tiếng Việt và English) dùng chung máy chủ nên luôn lỗi cùng nhau và không được thử lại. Giờ plugin thử lại lần lượt tối đa 3 nguồn bị lỗi, miễn còn trong thời gian tìm.
+
+### Tests
+- `spec/search_service_test.lua`: hai nguồn cùng lỗi TLS đều được thử lại; thử lại theo thứ tự nguồn và dừng ở 3 nguồn; không thử lại khi đã hết hạn giờ tìm.
+
 ## 3.19.3 (BUILD-1408) - 2026-11-07
 
 ### Features & Improvements

@@ -302,7 +302,7 @@ do
     assert(calls == before, "newest cache entry was evicted")
 end
 
--- Lỗi TLS: thử lại tuần tự ngoài pool đúng một nguồn
+-- Lỗi TLS: thử lại tuần tự ngoài pool, tối đa tls_retry_limit nguồn
 do
     SearchService:clearCache()
     local counters = {}
@@ -326,8 +326,36 @@ do
     SearchService:clearCache()
     counters = {}
     found, found_errors = SearchService:search("truyen tls", { tlsSource("tlsb"), tlsSource("tlsc") })
-    assert(#found == 0 and #found_errors == 2, "multiple TLS failures must not trigger sync retries")
-    assert(counters.tlsb == 1 and counters.tlsc == 1, "sync retry ran despite multiple failures")
+    assert(#found_errors == 0, "sources failing TLS together (e.g. both MangaDex languages) were not retried")
+    assert(counters.tlsb == 2 and counters.tlsc == 2, "each TLS-failed source must be retried once")
+
+    SearchService:clearCache()
+    counters = {}
+    local many = {}
+    for index = 1, 5 do
+        many[index] = tlsSource("tlsm" .. index)
+    end
+    found, found_errors = SearchService:search("truyen tls", many)
+    assert(#found_errors == 2, "retries beyond tls_retry_limit must keep their error")
+    assert(counters.tlsm1 == 2 and counters.tlsm3 == 2 and counters.tlsm4 == 1 and counters.tlsm5 == 1,
+        "retries must follow source order and stop at tls_retry_limit")
+
+    SearchService:clearCache()
+    counters = {}
+    -- Đồng hồ giả: lần tìm trong pool làm hết hạn giờ trước bước thử lại.
+    local real_time, fake_now = os.time, 1000
+    os.time = function() return fake_now end
+    local slow = tlsSource("tlsd")
+    local slow_search = slow.search
+    slow.search = function(...)
+        if AsyncPool.inPoolThread() then
+            fake_now = fake_now + SearchService.search_deadline
+        end
+        return slow_search(...)
+    end
+    found, found_errors = SearchService:search("truyen tls", { slow })
+    os.time = real_time
+    assert(counters.tlsd == 1, "no sync retry once the search deadline has passed")
 end
 
 -- enrichMeta

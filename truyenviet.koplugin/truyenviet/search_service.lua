@@ -14,6 +14,8 @@ local SearchService = {
     -- Hạn chót cho cả lượt tìm (giây) và số nguồn chạy đồng thời
     search_deadline = 15,
     search_concurrency = 6,
+    -- Số nguồn tối đa được thử lại tuần tự sau lỗi TLS trong một lượt tìm
+    tls_retry_limit = 3,
     -- Cache kết quả theo phiên: TTL (giây) và số entry tối đa
     cache_ttl = 600,
     cache_max_entries = 30,
@@ -201,9 +203,11 @@ function SearchService:search(query, sources)
     end
 
     -- Thử lại tuần tự (ngoài pool, có curl/force_luasec) cho nguồn lỗi TLS.
-    -- Chỉ làm khi có đúng một nguồn như vậy và còn thời gian, để một lượt tìm
-    -- không bị kéo dài bởi nhiều request chặn.
-    if not AsyncPool.inPoolThread() and os.time() - started_at < deadline then
+    -- Handshake của copas thỉnh thoảng bị reset cùng lúc ở nhiều nguồn (hai
+    -- nguồn MangaDex dùng chung máy chủ nên luôn lỗi theo cặp), nên thử lại
+    -- vài nguồn theo thứ tự, mỗi lần đều kiểm tra hạn giờ để lượt tìm không
+    -- bị kéo dài bởi nhiều request chặn.
+    if not AsyncPool.inPoolThread() then
         local tls_failed = {}
         for source_index, outcome in pairs(outcomes) do
             if not outcome.from_cache and not outcome.timed_out then
@@ -213,8 +217,11 @@ function SearchService:search(query, sources)
                 end
             end
         end
-        if #tls_failed == 1 then
-            local source_index = tls_failed[1]
+        table.sort(tls_failed)
+        for retry_index, source_index in ipairs(tls_failed) do
+            if retry_index > self.tls_retry_limit or os.time() - started_at >= deadline then
+                break
+            end
             local source = sources[source_index]
             log(string.format("[Search] Thử lại tuần tự nguồn %s sau lỗi TLS", sourceLabel(source)))
             local ok, stories, err = runSourceSearch(source, query, unaccented_query)
