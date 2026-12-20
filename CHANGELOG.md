@@ -1,3 +1,17 @@
+## 3.19.6 (BUILD-1411) - 2026-12-20
+
+### Features & Improvements
+- **Báo chương mới cho truyện trong Tủ truyện**: khi KOReader đang mở, plugin tự kiểm tra ngầm các truyện đã lưu (chưa hoàn thành) lúc khởi động, khi máy thức dậy, khi có mạng và mỗi 3 giờ. Có chương mới thì hiện thông báo ngắn kiểu "Tủ truyện có chương mới: Tên truyện (+2)". Việc kiểm tra không chặn màn hình, nhường cho mọi thao tác tải hay tìm của bạn và tự thử lại sau 30 phút nếu bị nhường.
+- **Đánh dấu chương mới trong Tủ truyện**: truyện có chương mới hiện "+N chương mới" và được xếp lên đầu danh sách. Mục "Tủ truyện" ở menu chính hiện số truyện có chương mới. Dấu này tự mất khi bạn mở mục lục truyện đó.
+- Tắt/bật trong Cài đặt → "Báo chương mới cho Tủ truyện" (mặc định bật). Plugin không thể báo khi KOReader đã đóng.
+
+### Bug Fixes
+- Làm mới thông tin truyện bắt buộc (`force`) trước đây vẫn có thể dùng kết quả cũ trong bộ nhớ đệm; giờ luôn tải lại từ nguồn.
+
+### Tests
+- `spec/new_chapters_test.lua`: lưu chương đã thấy, đếm chương mới, chọn truyện cần kiểm tra, gộp kết quả, nội dung thông báo, hẹn giờ và nhường khi đang tải.
+- `spec/story_results_test.lua`, `spec/search_service_test.lua`, `spec/chapter_list_flow_test.lua`: dấu "+N chương mới", `force` bỏ qua bộ nhớ đệm, mở mục lục đánh dấu đã thấy.
+
 ## 3.19.5 (BUILD-1410) - 2026-11-29
 
 ### Bug Fixes

@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.5` (`BUILD-1410`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.6` (`BUILD-1411`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -348,6 +348,13 @@ flowchart TD
 - Sửa: Truyện Dịch sang `https://truyendich.us` (`www.truyendich.us` không phân giải được), thêm `.space` vào danh sách tên miền cũ tự đổi. ZetTruyen sang `https://www.zettruyen6.com`; URL đã lưu trên mọi tên miền `zettruyenN.com` cũ được gửi tới `base_url` hiện tại (các tên miền là cùng ứng dụng, cùng slug và API `/api/comics/<slug>/chapters`), tên miền khác người dùng tự đặt giữ nguyên. Spec: `spec/source_domains_test.lua`.
 - Loại bỏ: `truyendich.vn`/`.cc`/`.pro` và `www.zettruyen.net` là trang khác hoặc trả 404.
 - Bài học: nguồn "không kết nối được" mà TCP vẫn nối thì thử `curl -v --resolve <tên miền>:443:<IP>` và so với SNI khác trên cùng IP để phân biệt bị chặn SNI. Tên miền mới thường có trong ghi chú phát hành của ứng dụng đọc truyện khác hoặc trang của chính nguồn. Người dùng đã tự đặt tên miền trong "Quản lý nguồn" thì tên miền đó vẫn được ưu tiên hơn mặc định mới.
+
+### 4.46. Báo chương mới cho Tủ truyện (BUILD-1411)
+- Yêu cầu: báo người dùng khi truyện trong Tủ truyện có chương mới. KOReader không có dịch vụ chạy nền khi đã đóng, nên chỉ kiểm tra được khi KOReader đang mở.
+- Lưu "đã thấy" ở `Storage` (`keepSeen`): bản ghi Tủ truyện có thêm `seen_latest`/`seen_count`. Chỉ mở mục lục (`markFavoriteSeen`) mới cập nhật đã thấy; `mergeFavorites` (kiểm tra ngầm) giữ đã thấy cũ. Bản ghi từ phiên bản trước lấy giá trị hiện tại làm mốc, nên lần đầu nâng cấp không báo nhầm. Đã thấy bị hạ xuống khi nguồn đánh số lại. `Storage.newChapterCount` ưu tiên số chương mới nhất, sau đó mới tới số lượng chương.
+- `new_chapter_checker.lua`: hẹn giờ một bộ (bắt đầu sau 20s, mỗi 3h, thử lại 30 phút), chạy `enrichMeta` với `force` trong `BackgroundFetch` (khóa `new-chapters`), tối đa 30 truyện cũ nhất theo `meta_time`, bỏ truyện hoàn thành. Kết quả gộp ở tiến trình cha bằng cách đọc lại Tủ truyện (người dùng có thể đã đổi trong lúc chờ), số chương mới nhất không bao giờ giảm. Gọi lại khi `onResume`/`onNetworkConnected`, hủy khi `onExit`.
+- `enrichMeta` với `force` trước đây vẫn đọc `meta_cache`; giờ bỏ qua bộ nhớ đệm, nếu không kết quả cũ có thể hạ số chương rồi báo lặp lại.
+- Bài học: tác vụ nền tự động phải nhường cho thao tác của người dùng: không bao giờ hủy `BackgroundFetch` hay `DownloadJob` đang chạy, tự kiểm tra `busyReason` rồi hẹn lại; ngược lại tác vụ của người dùng (khóa khác) sẽ hủy nó. Spec stub của `Storage` phải có đủ hàm mới (`markFavoriteSeen`, `newChapterCount`), không thì sort trong `loadFavorites` so sánh với nil.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

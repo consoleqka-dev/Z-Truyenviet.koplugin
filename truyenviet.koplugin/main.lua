@@ -114,6 +114,8 @@ function TruyenViet:init()
 
     local Updater = require("truyenviet/updater")
     Updater:scheduleBackgroundCheck()
+
+    require("truyenviet/new_chapter_checker").schedule()
 end
 
 -- Mỗi lần KOReader khởi động chỉ mở một lần, ở plugin được nạp đầu tiên.
@@ -315,6 +317,23 @@ function TruyenViet:addToMainMenu(menu_items)
             end,
         },
         {
+            text = "Báo chương mới cho Tủ truyện",
+            help_text = "Khi KOReader đang mở và có mạng, cứ khoảng 3 giờ kiểm tra ngầm các truyện trong Tủ truyện, báo khi có chương mới.",
+            checked_func = function()
+                return require("truyenviet/storage"):isNewChapterCheckEnabled()
+            end,
+            callback = function()
+                local Storage = require("truyenviet/storage")
+                local NewChapterChecker = require("truyenviet/new_chapter_checker")
+                Storage:setNewChapterCheckEnabled(not Storage:isNewChapterCheckEnabled())
+                if Storage:isNewChapterCheckEnabled() then
+                    NewChapterChecker.schedule()
+                else
+                    NewChapterChecker.cancelSchedule()
+                end
+            end,
+        },
+        {
             text = "Mở Truyện Việt khi khởi động KOReader",
             checked_func = function()
                 return require("truyenviet/storage"):isOpenOnStartEnabled()
@@ -371,6 +390,22 @@ function TruyenViet:onExit()
     if DownloadJob then
         DownloadJob.cancel("exit")
     end
+    local NewChapterChecker = package.loaded["truyenviet/new_chapter_checker"]
+    if NewChapterChecker then
+        NewChapterChecker.cancelSchedule()
+        if NewChapterChecker.isRunning() then
+            require("truyenviet/background_fetch").cancel(NewChapterChecker.key)
+        end
+    end
+end
+
+-- Thức dậy hoặc vừa có mạng: kiểm tra chương mới nếu đã tới hạn.
+function TruyenViet:onResume()
+    require("truyenviet/new_chapter_checker").schedule()
+end
+
+function TruyenViet:onNetworkConnected()
+    require("truyenviet/new_chapter_checker").schedule()
 end
 
 function TruyenViet:onRestart()

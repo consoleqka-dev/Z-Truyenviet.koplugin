@@ -133,6 +133,9 @@ local Storage = stub({
     isDownloaded = function() return false end,
     getHistory = function() return {} end,
     updateFavorite = function() favorite_updates = favorite_updates + 1 end,
+    -- Mỗi lần hiện mục lục và mỗi lần làm mới nền xong đều đánh dấu đã thấy.
+    markFavoriteSeen = function() favorite_updates = favorite_updates + 1 end,
+    newChapterCount = function() return 0 end,
 })
 
 local reader_calls = {}
@@ -324,7 +327,8 @@ check(stale_story.author == "Tác giả mới", "chép thông tin truyện từ 
 check(raised and raised.story == stale_story and #raised.chapters == 5,
     "làm mới nền nâng chương mới nhất theo mục lục mới")
 check(cache["src|https://a.test/a|1"].data.chapters[5] ~= nil, "lưu mục lục mới")
-check(favorite_updates == 2, "cập nhật Tủ truyện sau khi làm mới nền")
+-- Ba lần mở mục lục (tải, còn mới, cũ) rồi một lần làm mới nền.
+check(favorite_updates == 4, "cập nhật Tủ truyện sau khi làm mới nền")
 check(view.switch_count == nil, "view đã đóng thì không dựng lại")
 
 -- Bấm chương sau lần nữa: thấy chương 4 vừa có.

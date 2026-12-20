@@ -433,6 +433,11 @@ do
         and again[1].latest_chapter == 119.5,
         "meta cache was not applied")
     assert(fetch_calls == 7, "meta cache did not prevent refetch, calls " .. fetch_calls)
+
+    -- force: lấy lại thật, không dùng meta cũ trong cache
+    SearchService:enrichMeta({ newStory("meta", "https://m.test/1", "A forced") },
+        { registry = registry, force = true })
+    assert(fetch_calls == 8, "force must bypass the meta cache, calls " .. fetch_calls)
 end
 
 -- enrichMeta: giới hạn số truyện, concurrency theo nguồn và tổng

@@ -220,9 +220,22 @@ local function healLocalEntries()
     end
 end
 
--- Tủ truyện kèm số chương đã tải, loại mục và bìa trong cache.
+-- Tủ truyện kèm số chương đã tải, loại mục và bìa trong cache. Truyện có
+-- chương mới lên đầu, còn lại giữ thứ tự tên.
 local function loadFavorites()
-    return LocalLibrary.annotate(Storage:listFavorites(), SourceRegistry)
+    local favorites = LocalLibrary.annotate(Storage:listFavorites(), SourceRegistry)
+    for index, story in ipairs(favorites) do
+        story.new_chapters = Storage.newChapterCount(story)
+        story.list_order = index
+    end
+    table.sort(favorites, function(left, right)
+        local left_new, right_new = left.new_chapters > 0, right.new_chapters > 0
+        if left_new ~= right_new then
+            return left_new
+        end
+        return left.list_order < right.list_order
+    end)
+    return favorites
 end
 
 local function isDirectory(path)
@@ -778,7 +791,12 @@ function Browser:showRoot(reader_closed)
     table.insert(items, {
             text = "Tủ truyện",
             mandatory_func = function()
-                return tostring(#Storage:listFavorites())
+                local total = tostring(#Storage:listFavorites())
+                local fresh = Storage:countFavoritesWithNewChapters()
+                if fresh > 0 then
+                    return string.format("%d mới · %s", fresh, total)
+                end
+                return total
             end,
             callback = function()
                 closeAndRun(view, function()
@@ -2662,6 +2680,8 @@ function Browser:loadStoryPage(story, source, page, on_return_callback, auto_ope
         Debug.verbose(string.format("[Mục lục] %s trang %d hiện sau %.2fs (%s)",
             tostring(story.title), page, preciseNow() - started,
             tostring(page_data.refresh_state or "tải mới")))
+        -- Đã mở mục lục: chương hiện có không còn là "mới" ở Tủ truyện.
+        Storage:markFavoriteSeen(page_data.story)
         if auto_open_chapter then
             local chapter_to_open = autoOpenChapter(
                 page_data.chapters,
@@ -2742,7 +2762,6 @@ function Browser:loadStoryPage(story, source, page, on_return_callback, auto_ope
         end
         ChapterOrder.apply(page_data, source, sort_mode)
         Storage.raiseLatestChapter(page_data.story, page_data.chapters)
-        Storage:updateFavorite(page_data.story)
         present(page_data)
     end)
 end
@@ -2774,7 +2793,8 @@ function Browser:startRefresh(page_data, source, on_return_callback)
         ChapterCache.put(source.id, story.url, page, result)
         copyStory(story, result.story)
         Storage.raiseLatestChapter(story, result.chapters)
-        Storage:updateFavorite(story)
+        -- Chương mới tìm thấy hiện ngay trong mục lục đang mở.
+        Storage:markFavoriteSeen(story)
         page_data.new_count = ChapterCache.newChapterCount(page_data.chapters, result.chapters)
         page_data.chapters = result.chapters
         page_data.total_pages = tonumber(result.total_pages) or page_data.total_pages

@@ -620,7 +620,52 @@ local function sameValue(left, right)
     return true
 end
 
-function Storage:addFavorite(story)
+-- Số chương người dùng đã thấy, chỉ Storage ghi: không lấy từ story truyền vào
+-- (bản chụp ở Lịch sử đọc có thể đã cũ). Mục mới thêm coi như đã thấy hết;
+-- mục cũ chưa có thì lấy số trước lần cập nhật này, để chương vừa xuất hiện
+-- được tính là mới. Số chương giảm (nguồn đánh số lại) thì hạ theo.
+local SEEN_FIELDS = { latest_chapter = "seen_latest", chapter_count = "seen_count" }
+
+local function keepSeen(record, previous, mark_seen)
+    for field, seen_field in pairs(SEEN_FIELDS) do
+        local seen
+        if mark_seen or type(previous) ~= "table" then
+            seen = record[field]
+        elseif previous[seen_field] ~= nil then
+            seen = previous[seen_field]
+        else
+            seen = previous[field]
+        end
+        local current = tonumber(record[field])
+        if current and tonumber(seen) and tonumber(seen) > current then
+            seen = record[field]
+        end
+        record[seen_field] = seen
+    end
+end
+
+-- Số chương mới so với lần cuối người dùng mở truyện (0 nếu không rõ).
+-- Ưu tiên "Chương N"; nguồn chỉ báo tổng số chương thì so tổng.
+function Storage.newChapterCount(story)
+    if type(story) ~= "table" then
+        return 0
+    end
+    local latest, seen = tonumber(story.latest_chapter), tonumber(story.seen_latest)
+    if latest and seen then
+        if latest > seen then
+            return math.max(1, math.floor(latest) - math.floor(seen))
+        end
+        return 0
+    end
+    local count, seen_count = tonumber(story.chapter_count), tonumber(story.seen_count)
+    if count and seen_count and count > seen_count then
+        return math.floor(count - seen_count)
+    end
+    return 0
+end
+
+-- mark_seen: người dùng vừa mở mục lục truyện, mọi chương hiện có là đã thấy.
+function Storage:addFavorite(story, mark_seen)
     local favorites = copyTable(self:getFavorites())
     local key = story.source_id .. "|" .. story.url
     local previous = favorites[key]
@@ -637,6 +682,7 @@ function Storage:addFavorite(story)
             record.cover_source_id = previous.cover_source_id
         end
     end
+    keepSeen(record, previous, mark_seen)
     -- Mở lại truyện không đổi gì thì khỏi ghi lại cả file settings.
     if sameValue(record, previous) then
         return true
@@ -649,7 +695,10 @@ end
 function Storage:mergeFavorites(records)
     local favorites = copyTable(self:getFavorites())
     for _, record in ipairs(records or {}) do
-        favorites[record.source_id .. "|" .. record.url] = favoriteRecord(record)
+        local key = record.source_id .. "|" .. record.url
+        local stored = favoriteRecord(record)
+        keepSeen(stored, favorites[key])
+        favorites[key] = stored
     end
     return persistSetting(self, "favorites", favorites)
 end
@@ -659,6 +708,28 @@ function Storage:updateFavorite(story)
         return self:addFavorite(story)
     end
     return true
+end
+
+-- Mở mục lục một truyện trong Tủ truyện: bỏ dấu chương mới của truyện đó.
+function Storage:markFavoriteSeen(story)
+    if story and story.new_chapters then
+        story.new_chapters = 0
+    end
+    if self:isFavorite(story) then
+        return self:addFavorite(story, true)
+    end
+    return true
+end
+
+-- Số truyện trong Tủ truyện đang có chương mới.
+function Storage:countFavoritesWithNewChapters()
+    local count = 0
+    for _, story in pairs(self:getFavorites()) do
+        if Storage.newChapterCount(story) > 0 then
+            count = count + 1
+        end
+    end
+    return count
 end
 
 function Storage:removeFavorite(story)
@@ -920,6 +991,26 @@ end
 function Storage:setAutoPurgeEnabled(enabled)
     self:initialize()
     return persistSetting(self, "auto_purge_enabled", enabled == true)
+end
+
+function Storage:isNewChapterCheckEnabled()
+    self:initialize()
+    return self.settings:readSetting("new_chapter_check", true) == true
+end
+
+function Storage:setNewChapterCheckEnabled(enabled)
+    self:initialize()
+    return persistSetting(self, "new_chapter_check", enabled == true)
+end
+
+function Storage:getNewChapterCheckTime()
+    self:initialize()
+    return tonumber(self.settings:readSetting("new_chapter_check_time", 0)) or 0
+end
+
+function Storage:setNewChapterCheckTime(time)
+    self:initialize()
+    return persistSetting(self, "new_chapter_check_time", tonumber(time) or 0)
 end
 
 function Storage:isOpenOnStartEnabled()
