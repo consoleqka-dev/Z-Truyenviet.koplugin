@@ -91,6 +91,7 @@ package.preload["docsettings"] = function()
             saveSetting = function(_, key, value) data[key] = value end,
             delSetting = function(_, key) data[key] = nil end,
             flush = function() sidecars[path] = data end,
+            purge = function() sidecars[path] = nil end,
         }
     end
     return DocSettings
@@ -234,6 +235,7 @@ assertEqual(true, err:find("ít nhất 2 chương", 1, true) ~= nil, "explains w
 
 -- Xóa gốc; file không rõ số, file hỏng và chương có ảnh lạ được giữ.
 standardChapters()
+sidecars[story_dir .. "/chapter-2.cbz"].annotations = { { page = 1, note = "hay" } }
 putRaw("mag-version-242.cbz", "FAKE\n")
 putRaw("chapter-11.cbz", "broken")
 putChapter("chapter-12.cbz", { { "1.avif", "z" }, { "2.jpg", "y" } })
@@ -242,6 +244,29 @@ assertEqual(4, result.deleted, "deleted merged chapters")
 assertEqual(1, result.unnumbered, "unnumbered count")
 assertEqual(2, result.unreadable, "unreadable count")
 assertEqual(false, exists("chapter-1.cbz"), "merged chapter removed")
+assertEqual(nil, sidecars[story_dir .. "/chapter-1.cbz"], "sidecar removed with its chapter")
+assertEqual(true, sidecars[story_dir .. "/chapter-2.cbz"] ~= nil, "annotated sidecar kept")
+assertEqual(false, exists("chapter-2.cbz"), "annotated chapter file still removed")
+assertEqual(0.5, sidecars[result.volumes[1]].truyenviet_chapter_progress["2"], "progress carried first")
+
+-- Giữ file gốc thì .sdr cũng giữ.
+standardChapters()
+merge({ output_filename = "gop" })
+assertEqual(true, sidecars[story_dir .. "/chapter-1.cbz"] ~= nil, "sidecar kept with its chapter")
+
+-- Ghi chú đánh giá và đánh dấu kiểu cũ cũng được giữ.
+standardChapters()
+sidecars[story_dir .. "/chapter-1.cbz"] = { summary = { status = "reading", note = "đọc lại" } }
+sidecars[story_dir .. "/chapter-2.cbz"] = { bookmarks = { { page = "1" } } }
+merge({ output_filename = "gop", delete_source_files = true })
+assertEqual(true, sidecars[story_dir .. "/chapter-1.cbz"] ~= nil, "review note kept")
+assertEqual(true, sidecars[story_dir .. "/chapter-2.cbz"] ~= nil, "old bookmarks kept")
+
+standardChapters()
+putRaw("mag-version-242.cbz", "FAKE\n")
+putRaw("chapter-11.cbz", "broken")
+putChapter("chapter-12.cbz", { { "1.avif", "z" }, { "2.jpg", "y" } })
+result = merge({ output_filename = "gop", delete_source_files = true })
 assertEqual(true, exists("mag-version-242.cbz"), "unnumbered kept")
 assertEqual(true, exists("chapter-11.cbz"), "broken kept")
 assertEqual(true, exists("chapter-12.cbz"), "unknown image kept")

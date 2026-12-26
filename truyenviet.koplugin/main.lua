@@ -354,30 +354,15 @@ function TruyenViet:addToMainMenu(menu_items)
         sub_item_table = sub_items,
     }
 
-    if self.ui and self.ui.name == "ReaderUI" then
-        menu_items.truyenviet_reader_tools = {
-            text = clean_title,
-            callback = function()
-                self:onStartTruyenViet()
-            end,
-            sorting_hint = "tools",
-            sub_item_table = sub_items,
-        }
-    else
+    -- truyenviet đã nằm trong tab Công cụ; chỉ thêm lối vào ở tab Tìm kiếm của
+    -- FileManager, không thêm mục thứ hai cùng tab.
+    if not (self.ui and self.ui.name == "ReaderUI") then
         menu_items.truyenviet_search = {
             text = clean_title,
             callback = function()
                 self:onStartTruyenViet()
             end,
             sorting_hint = "search",
-            sub_item_table = sub_items,
-        }
-        menu_items.truyenviet_tools = {
-            text = clean_title,
-            callback = function()
-                self:onStartTruyenViet()
-            end,
-            sorting_hint = "tools",
             sub_item_table = sub_items,
         }
     end

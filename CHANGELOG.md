@@ -1,3 +1,9 @@
+## 3.19.14 (BUILD-1419) - 2026-12-26
+
+### Bug Fixes
+- Tab Công cụ không còn hiện hai mục **Truyện Việt**; lối vào ở tab Tìm kiếm của trình quản lý file vẫn giữ.
+- Gộp file với "Xóa các chương đã gộp" giờ dọn cả thư mục `.sdr` của chương bị xóa. `.sdr` có đánh dấu, ghi chú hay nhận xét được giữ lại.
+
 ## 3.19.13 (BUILD-1418) - 2026-12-26
 
 ### Bug Fixes

@@ -537,6 +537,28 @@ function Storage:removeDownload(source, story, chapter)
     return true
 end
 
+-- Xóa chương đã nằm trong file gộp, kèm thư mục .sdr của nó (không còn ai đọc
+-- tới). .sdr có đánh dấu hay ghi chú của người đọc thì giữ lại.
+function Storage:removeMergedChapter(path)
+    local sidecar
+    pcall(function()
+        local DocSettings = require("docsettings")
+        if not DocSettings:findSidecarFile(path) then return end
+        -- Mở khi file còn đó: vị trí sidecar kiểu "hash" tính từ nội dung file.
+        local settings = DocSettings:open(path)
+        for _, key in ipairs({ "annotations", "bookmarks", "highlight" }) do
+            local value = settings:readSetting(key)
+            if type(value) == "table" and next(value) then return end
+        end
+        local summary = settings:readSetting("summary")
+        if type(summary) == "table" and summary.note and summary.note ~= "" then return end
+        sidecar = settings
+    end)
+    if not os.remove(path) then return false end
+    if sidecar then pcall(sidecar.purge, sidecar) end
+    return true
+end
+
 function Storage:removeAllDownloads()
     local path = self:getRootDir()
     if lfs.attributes(path, "mode") ~= "directory" then return true end
@@ -1392,7 +1414,7 @@ function Storage:mergeChapters(source, story, options)
         local deleted = 0
         if delete_source_files and not self:getLinkedDir(story) then
             for _, item in ipairs(chapter_data) do
-                if os.remove(item.path) then
+                if self:removeMergedChapter(item.path) then
                     deleted = deleted + 1
                 end
             end

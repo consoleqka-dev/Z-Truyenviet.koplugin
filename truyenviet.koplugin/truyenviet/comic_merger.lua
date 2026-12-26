@@ -281,7 +281,7 @@ function ComicMerger.merge(args)
         summary.merged = summary.merged + #volume
         if args.delete_source then
             for _, chapter in ipairs(volume) do
-                if os.remove(chapter.path) then
+                if Storage:removeMergedChapter(chapter.path) then
                     summary.deleted = summary.deleted + 1
                 end
             end

@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.13` (`BUILD-1418`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.14` (`BUILD-1419`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -397,6 +397,11 @@ flowchart TD
 ### 4.53. Nhãn gộp file còn ghi EPUB/HTML (BUILD-1418)
 - **Nguyên nhân:** thêm gộp CBZ nhưng menu và câu hỏi sau khi tải xong vẫn nói chỉ có EPUB/HTML.
 - **Bài học:** khi mở rộng một tính năng, tìm mọi chuỗi giao diện đang mô tả phạm vi cũ.
+
+### 4.54. Mục menu trùng và `.sdr` mồ côi sau khi gộp (BUILD-1419)
+- **Nguyên nhân:** `addToMainMenu` đăng ký hai mục cùng `sorting_hint = "tools"` (`truyenviet` và `truyenviet_tools`/`truyenviet_reader_tools`). Gộp file chỉ `os.remove` chương gốc nên thư mục `.sdr` nằm lại.
+- **Khắc phục:** chỉ giữ `truyenviet` ở tab Công cụ. Thêm `Storage:removeMergedChapter`: xóa chương rồi `DocSettings:purge` sidecar, trừ khi sidecar có đánh dấu, ghi chú hoặc nhận xét.
+- **Bài học:** kiểm tra menu trên máy thật trước khi đổ lỗi cho cấu hình (`extra_plugin_paths` không liên quan). Xóa file sách thì phải tính cả sidecar.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

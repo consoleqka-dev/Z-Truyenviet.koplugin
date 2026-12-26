@@ -58,9 +58,25 @@ Plugin.addToMainMenu({
 }, menu_items)
 
 local reader_item = assert(
-    menu_items.truyenviet_reader_tools,
+    menu_items.truyenviet,
     "ReaderUI menu item was not registered"
 )
+
+-- Mỗi tab chỉ có một mục "Truyện Việt".
+local function assertOnePerTab(items, label)
+    local seen = {}
+    for _, item in pairs(items) do
+        assert(not seen[item.sorting_hint],
+            label .. ": two menu entries in tab " .. tostring(item.sorting_hint))
+        seen[item.sorting_hint] = true
+    end
+    assert(seen.tools, label .. ": no entry in the tools tab")
+    return seen
+end
+assertOnePerTab(menu_items, "ReaderUI")
+local file_manager_items = {}
+Plugin.addToMainMenu({ ui = {} }, file_manager_items)
+assert(assertOnePerTab(file_manager_items, "FileManager").search, "FileManager keeps the search tab entry")
 
 assert(
     reader_item.sorting_hint == "tools",
