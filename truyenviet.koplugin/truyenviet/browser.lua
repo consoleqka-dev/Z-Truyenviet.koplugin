@@ -5428,7 +5428,7 @@ function Browser:showMergeOptionsDialog(item, on_return)
                 end,
             },
             {
-                text = "5. Xóa các file chương gốc sau khi gộp: [ " .. (options.delete_source_files and "☑ BẬT" or "☐ TẮT") .. " ]",
+                text = "5. Xóa các chương chữ đã gộp: [ " .. (options.delete_source_files and "☑ BẬT" or "☐ TẮT") .. " ]",
                 callback = function()
                     options.delete_source_files = not options.delete_source_files
                     refreshMenu()
@@ -5439,7 +5439,7 @@ function Browser:showMergeOptionsDialog(item, on_return)
                 mandatory = "Thực hiện",
                 callback = function()
                     local Trapper = require("ui/trapper")
-                    local completed, out_path, err, chapters = Trapper:dismissableRunInSubprocess(
+                    local completed, out_path, err, chapters, summary = Trapper:dismissableRunInSubprocess(
                         function()
                             return Storage:mergeChapters(source, story, options)
                         end,
@@ -5453,8 +5453,11 @@ function Browser:showMergeOptionsDialog(item, on_return)
 
                     if out_path then
                         local msg = string.format("Đã gộp thành công %d chương (%s)!\n\nLưu tại:\n%s", #(chapters or {}), options.format:upper(), tostring(out_path))
-                        if options.delete_source_files then
-                            msg = msg .. "\n\n(Đã tự động xóa các file chương gốc)"
+                        if summary and summary.deleted > 0 then
+                            msg = msg .. string.format("\n\nĐã xóa %d file chương đã gộp.", summary.deleted)
+                        end
+                        if summary and summary.skipped > 0 then
+                            msg = msg .. string.format("\n\n%d file CBZ/PDF/EPUB không được gộp, vẫn giữ nguyên.", summary.skipped)
                         end
                         UIManager:show(InfoMessage:new{
                             title = "Truyện Việt - Thành công",

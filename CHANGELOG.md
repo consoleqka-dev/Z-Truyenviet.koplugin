@@ -1,3 +1,10 @@
+## 3.19.11 (BUILD-1416) - 2026-12-26
+
+### Bug Fixes
+- Gộp file với "Xóa các chương chữ đã gộp" **không còn xóa cả thư mục truyện**: chỉ những chương đã nằm trong file gộp bị xóa; CBZ, PDF, EPUB và phần đang tải dở được giữ lại.
+- Định dạng **EPUB** giờ là EPUB thật (trước đây là file HTML đổi đuôi): đúng cấu trúc EPUB, mỗi chương một trang riêng, không còn trang trắng. Bản EPUB chỉ giữ chữ và ngắt đoạn; cần giữ in đậm/nghiêng thì chọn HTML.
+- Gộp lỗi giữa chừng không để lại file hỏng và không xóa chương gốc.
+
 ## 3.19.10 (BUILD-1415) - 2026-12-26
 
 ### Bug Fixes

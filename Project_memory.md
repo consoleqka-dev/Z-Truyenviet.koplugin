@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.10` (`BUILD-1415`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.11` (`BUILD-1416`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -383,6 +383,11 @@ flowchart TD
 - `mergeChapters` dùng chung danh sách này, phải lọc `is_text`: nối file nhị phân vào EPUB sẽ ra file hỏng.
 - Mở chương từ màn này phải `Windows.closeAll()` trước `Reader:show`, nếu không danh sách nằm dưới reader.
 - Bài học: nới bộ lọc của một hàm thì tìm hết nơi gọi nó trước.
+
+### 4.51. Gộp file: xóa nhầm CBZ và EPUB giả (BUILD-1416)
+- **Nguyên nhân:** bước "xóa file gốc" duyệt `lfs.dir` và xóa mọi file trong thư mục truyện, kể cả CBZ/PDF chưa gộp (tái hiện trên Boox bằng truyện thử). Tùy chọn "EPUB" ghi HTML thường vào file đuôi `.epub`; KOReader đoán được nội dung nên lỗi bị che.
+- **Cách sửa:** chỉ xóa đúng các chương có trong file gộp, sau khi file tạm `.part` đã ghi xong và đổi tên. EPUB đóng gói bằng `ffi/archiver` trong `truyenviet/epub_writer.lua`: `mimetype` đứng đầu và không nén, mỗi chương một XHTML, chỉ giữ chữ vì HTML của nguồn không chắc đúng XML.
+- **Bài học:** thao tác xóa phải lấy danh sách từ chính những gì đã xử lý, không lấy từ thư mục. "Mở được trong KOReader" không chứng minh file đúng định dạng.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

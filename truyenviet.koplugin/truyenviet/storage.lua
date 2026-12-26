@@ -1184,6 +1184,22 @@ function Storage:deleteChapters(source, story, chapter_filenames)
     return count
 end
 
+function Storage:removeStoryDirIfOnlyCover(dir)
+    local covers = {}
+    for file in lfs.dir(dir) do
+        if file ~= "." and file ~= ".." then
+            if not file:lower():find("^cover%.") then
+                return
+            end
+            covers[#covers + 1] = ffiutil.joinPath(dir, file)
+        end
+    end
+    for _, path in ipairs(covers) do
+        os.remove(path)
+    end
+    lfs.rmdir(dir)
+end
+
 function Storage:mergeChapters(source, story, options)
     options = options or {}
     local format = (options.format == "html") and "html" or "epub"
@@ -1191,10 +1207,11 @@ function Storage:mergeChapters(source, story, options)
     local include_toc = options.include_toc ~= false
     local delete_source_files = options.delete_source_files == true
 
-    local ok, res, err_msg, chapters = pcall(function()
+    local ok, res, err_msg, chapters, summary = pcall(function()
         local dir = self:getStoryDir(source, story)
+        local all_chapters = self:listDownloadedChapters(source, story)
         local chapters = {}
-        for _, chapter in ipairs(self:listDownloadedChapters(source, story)) do
+        for _, chapter in ipairs(all_chapters) do
             if chapter.is_text then
                 chapters[#chapters + 1] = chapter
             end
@@ -1212,15 +1229,12 @@ function Storage:mergeChapters(source, story, options)
 
         local output_filename = raw_name .. "." .. format
         local output_path = ffiutil.joinPath(self:getRootDir(), output_filename)
-
-        local out_file, err = io.open(output_path, "w")
-        if not out_file then
-            return nil, "Không thể tạo file gộp: " .. tostring(err)
-        end
+        -- Ghi vào file tạm: gộp lỗi giữa chừng không để lại file hỏng và không
+        -- xóa nhầm bản gộp cũ hay chương gốc.
+        local temp_path = output_path .. ".part"
 
         -- 1. Tìm ảnh bìa trong cache hoặc thư mục truyện (nếu include_cover = true)
-        local cover_b64 = nil
-        local cover_mime = "image/jpeg"
+        local cover = nil
         if include_cover then
             local cover_path = nil
             pcall(function()
@@ -1244,18 +1258,11 @@ function Storage:mergeChapters(source, story, options)
                     local data = img_f:read("*a")
                     img_f:close()
                     if data and #data > 0 then
-                        local ok_mime, mime = pcall(require, "mime")
-                        if ok_mime and mime and type(mime.b64) == "function" then
-                            local ok_b64, b64_res = pcall(mime.b64, data)
-                            if ok_b64 and b64_res then
-                                cover_b64 = b64_res
-                                if cover_path:find("%.png$") then
-                                    cover_mime = "image/png"
-                                elseif cover_path:find("%.webp$") then
-                                    cover_mime = "image/webp"
-                                end
-                            end
+                        local extension = (cover_path:lower():match("%.([^%./]+)$")) or "jpg"
+                        if extension == "jpeg" then
+                            extension = "jpg"
                         end
+                        cover = { data = data, extension = extension }
                     end
                 end
             end
@@ -1297,75 +1304,110 @@ function Storage:mergeChapters(source, story, options)
         end
 
 
-        -- 3. Viết Header HTML & CSS
-        out_file:write("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
-        out_file:write("<title>" .. Util.encodeHtml(story.title or "Truyện") .. "</title>\n")
-        out_file:write("<style>\n")
-        out_file:write("  body { font-family: sans-serif; margin: 0; padding: 20px; line-height: 1.6; }\n")
-        out_file:write("  .cover-box { text-align: center; page-break-after: always; padding: 20px 0; }\n")
-        out_file:write("  .cover-box img { max-width: 100%; max-height: 85vh; height: auto; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }\n")
-        out_file:write("  .story-main-title { text-align: center; margin-top: 15px; font-size: 2em; }\n")
-        out_file:write("  .toc-box { page-break-after: always; padding: 10px 0; }\n")
-        out_file:write("  .toc-title { text-align: center; border-bottom: 2px solid #333; padding-bottom: 8px; margin-bottom: 20px; font-size: 1.6em; }\n")
-        out_file:write("  .toc-list { list-style-type: none; padding-left: 0; line-height: 2.2; }\n")
-        out_file:write("  .toc-item { border-bottom: 1px dashed #ddd; padding: 6px 0; }\n")
-        out_file:write("  .toc-item a { text-decoration: none; color: #1a0dab; font-size: 1.1em; display: block; }\n")
-        out_file:write("  .chapter-block { page-break-before: always; padding-top: 15px; }\n")
-        out_file:write("</style>\n</head>\n<body>\n")
+        if #chapter_data == 0 then
+            return nil, "Không đọc được chương nào để gộp"
+        end
 
-        -- TRANG BÌA (COVER PAGE)
-        if include_cover then
-            if cover_b64 then
-                out_file:write("<div class=\"cover-box\">\n")
-                out_file:write("  <img src=\"data:" .. cover_mime .. ";base64," .. cover_b64 .. "\" alt=\"Cover\" />\n")
-                out_file:write("  <h1 class=\"story-main-title\">" .. Util.encodeHtml(story.title or "Truyện") .. "</h1>\n")
-                out_file:write("</div>\n")
-            else
-                out_file:write("<div class=\"cover-box\">\n")
-                out_file:write("  <h1 class=\"story-main-title\">" .. Util.encodeHtml(story.title or "Truyện") .. "</h1>\n")
-                out_file:write("</div>\n")
+        -- 3. Ghi file gộp
+        if format == "epub" then
+            local written, write_err = require("truyenviet/epub_writer").write(temp_path, {
+                title = story.title or "Truyện",
+                identifier = raw_name .. "-" .. os.time(),
+                chapters = chapter_data,
+                include_cover = include_cover,
+                include_toc = include_toc,
+                cover = cover,
+            })
+            if not written then
+                return nil, write_err
             end
-        end
-
-        -- MỤC LỤC TRUYỆN (TABLE OF CONTENTS)
-        if include_toc then
-            out_file:write("<div class=\"toc-box\">\n")
-            out_file:write("  <h2 class=\"toc-title\">MỤC LỤC TRUYỆN</h2>\n")
-            out_file:write("  <ul class=\"toc-list\">\n")
-            for _, item in ipairs(chapter_data) do
-                out_file:write("    <li class=\"toc-item\"><a href=\"#chap_" .. item.index .. "\">" .. Util.encodeHtml(item.title) .. "</a></li>\n")
+        else
+            local out_file, err = io.open(temp_path, "w")
+            if not out_file then
+                return nil, "Không thể tạo file gộp: " .. tostring(err)
             end
-            out_file:write("  </ul>\n")
-            out_file:write("</div>\n")
-        end
 
-        -- NỘI DUNG CÁC CHƯƠNG TRUYỆN
-        for _, item in ipairs(chapter_data) do
-            out_file:write("<div id=\"chap_" .. item.index .. "\" class=\"chapter-block\">\n")
-            out_file:write(item.body .. "\n")
-            out_file:write("</div>\n")
-        end
+            out_file:write("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
+            out_file:write("<title>" .. Util.encodeHtml(story.title or "Truyện") .. "</title>\n")
+            out_file:write("<style>\n")
+            out_file:write("  body { font-family: sans-serif; margin: 0; padding: 20px; line-height: 1.6; }\n")
+            out_file:write("  .cover-box { text-align: center; page-break-after: always; padding: 20px 0; }\n")
+            out_file:write("  .cover-box img { max-width: 100%; max-height: 85vh; height: auto; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }\n")
+            out_file:write("  .story-main-title { text-align: center; margin-top: 15px; font-size: 2em; }\n")
+            out_file:write("  .toc-box { page-break-after: always; padding: 10px 0; }\n")
+            out_file:write("  .toc-title { text-align: center; border-bottom: 2px solid #333; padding-bottom: 8px; margin-bottom: 20px; font-size: 1.6em; }\n")
+            out_file:write("  .toc-list { list-style-type: none; padding-left: 0; line-height: 2.2; }\n")
+            out_file:write("  .toc-item { border-bottom: 1px dashed #ddd; padding: 6px 0; }\n")
+            out_file:write("  .toc-item a { text-decoration: none; color: #1a0dab; font-size: 1.1em; display: block; }\n")
+            out_file:write("  .chapter-block { page-break-before: always; padding-top: 15px; }\n")
+            out_file:write("</style>\n</head>\n<body>\n")
 
-        out_file:write("</body>\n</html>\n")
-        out_file:close()
-
-        -- 4. Xóa file gốc nếu được bật (không bao giờ xóa thư mục gắn ngoài)
-        if delete_source_files and not self:getLinkedDir(story) then
-            pcall(function()
-                for f in lfs.dir(dir) do
-                    if f ~= "." and f ~= ".." then
-                        os.remove(dir .. "/" .. f)
-                    end
+            -- TRANG BÌA (COVER PAGE)
+            if include_cover then
+                out_file:write("<div class=\"cover-box\">\n")
+                local ok_mime, mime = pcall(require, "mime")
+                if cover and ok_mime and type(mime.b64) == "function" then
+                    local mime_type = cover.extension == "jpg" and "image/jpeg" or "image/" .. cover.extension
+                    out_file:write("  <img src=\"data:" .. mime_type .. ";base64," .. mime.b64(cover.data) .. "\" alt=\"Cover\" />\n")
                 end
-                lfs.rmdir(dir)
-            end)
+                out_file:write("  <h1 class=\"story-main-title\">" .. Util.encodeHtml(story.title or "Truyện") .. "</h1>\n")
+                out_file:write("</div>\n")
+            end
+
+            -- MỤC LỤC TRUYỆN (TABLE OF CONTENTS)
+            if include_toc then
+                out_file:write("<div class=\"toc-box\">\n")
+                out_file:write("  <h2 class=\"toc-title\">MỤC LỤC TRUYỆN</h2>\n")
+                out_file:write("  <ul class=\"toc-list\">\n")
+                for _, item in ipairs(chapter_data) do
+                    out_file:write("    <li class=\"toc-item\"><a href=\"#chap_" .. item.index .. "\">" .. Util.encodeHtml(item.title) .. "</a></li>\n")
+                end
+                out_file:write("  </ul>\n")
+                out_file:write("</div>\n")
+            end
+
+            -- NỘI DUNG CÁC CHƯƠNG TRUYỆN
+            for _, item in ipairs(chapter_data) do
+                out_file:write("<div id=\"chap_" .. item.index .. "\" class=\"chapter-block\">\n")
+                out_file:write(item.body .. "\n")
+                out_file:write("</div>\n")
+            end
+
+            local flushed, write_err = out_file:write("</body>\n</html>\n")
+            local closed, close_err = out_file:close()
+            if not flushed or not closed then
+                os.remove(temp_path)
+                return nil, "Không thể ghi file gộp: " .. tostring(write_err or close_err)
+            end
         end
 
-        return output_path, nil, chapters
+        local renamed, rename_err = os.rename(temp_path, output_path)
+        if not renamed then
+            os.remove(temp_path)
+            return nil, "Không thể lưu file gộp: " .. tostring(rename_err)
+        end
+
+        -- 4. Chỉ xóa đúng những chương đã nằm trong file gộp (CBZ/PDF và file
+        -- không đọc được vẫn còn). Không bao giờ xóa trong thư mục gắn ngoài.
+        local deleted = 0
+        if delete_source_files and not self:getLinkedDir(story) then
+            for _, item in ipairs(chapter_data) do
+                if os.remove(item.path) then
+                    deleted = deleted + 1
+                end
+            end
+            self:removeStoryDirIfOnlyCover(dir)
+        end
+
+        return output_path, nil, chapters, {
+            merged = #chapter_data,
+            deleted = deleted,
+            skipped = #all_chapters - #chapters,
+        }
     end)
 
     if ok then
-        return res, err_msg, chapters
+        return res, err_msg, chapters, summary
     else
         return nil, tostring(res)
     end
