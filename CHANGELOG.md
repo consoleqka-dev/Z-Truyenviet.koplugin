@@ -1,3 +1,20 @@
+## 3.19.7 (BUILD-1412) - 2026-12-26
+
+### Features & Improvements
+- **ZetTruyen duyệt được danh sách**: các mục Truyện Hot, Truyện Hoàn Thành, Truyện Đang Ra và Tất Cả Thể Loại giờ mở được, có chuyển trang. Trước đây các mục này chỉ báo lỗi.
+- Menu của mỗi nguồn chỉ hiện những mục nguồn đó hỗ trợ. Nguồn không có danh sách để duyệt chỉ còn mục Tìm kiếm.
+
+### Bug Fixes
+- **Truyện Dịch không kết nối được**: nhà mạng Việt Nam đã chặn cả `truyendich.us`. Nguồn chuyển sang `truyendich.me`; truyện đã lưu trên các tên miền cũ tự mở từ tên miền mới.
+- **Thông báo chương mới bị cắt**: giờ mỗi truyện một dòng ("+2 chương · Tên truyện"), tối đa 4 truyện rồi tới "và N truyện khác".
+- **Số chương mới ở menu chính không đổi**: nếu menu chính đang mở khi kiểm tra xong, mục "Tủ truyện" tự cập nhật.
+- **Hộp báo lỗi không nói lý do**: giờ hiện nội dung lỗi, và đóng bằng cách chạm ra ngoài cũng quay về màn trước như nút "Đóng".
+- Hộp thoại của chương đã tải giờ hiện dung lượng file (cùng nguyên nhân với hộp báo lỗi).
+
+### Tests
+- `spec/zettruyen_listing_test.lua`: đọc thẻ truyện, trạng thái, phân trang và thể loại; URL của từng mục.
+- `spec/new_chapters_test.lua`, `spec/single_window_test.lua`, `spec/chapter_list_flow_test.lua`, `spec/source_domains_test.lua`: thông báo nhiều dòng, làm mới menu đang mở, menu theo khả năng của nguồn, hộp báo lỗi, tên miền `.us`.
+
 ## 3.19.6 (BUILD-1411) - 2026-12-20
 
 ### Features & Improvements

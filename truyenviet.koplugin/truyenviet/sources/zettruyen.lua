@@ -98,10 +98,11 @@ local STATUS_BADGES = {
     ["Đang cập nhật"] = false,
 }
 
--- Trang tìm kiếm nâng cao (1 request) liệt kê thẻ truyện kèm huy hiệu trạng
--- thái; quick-search không có trạng thái. Trả về bảng slug -> completed.
-function Source:parseStatusMap(html, site)
-    local map = {}
+-- Thẻ truyện trên trang danh sách và trang tìm kiếm nâng cao:
+-- { slug, html }, html chỉ gồm phần trong thẻ <a> của chính truyện đó để không
+-- nhặt huy hiệu của khối khác phía sau.
+local function storyCards(html, site)
+    local cards = {}
     local marker = '<a href="' .. site .. '/truyen-tranh/'
     local position = 1
     while true do
@@ -111,20 +112,139 @@ function Source:parseStatusMap(html, site)
         end
         local next_start = html:find(marker, start + #marker, true)
         local card = html:sub(start, (next_start or #html + 1) - 1)
-        -- Chỉ xét phần trong thẻ <a> của chính truyện này, tránh nhặt huy hiệu
-        -- của khối khác phía sau thẻ cuối cùng.
         card = card:match("^(.-)</a>") or card
         local slug = card:match('truyen%-tranh/([^/"]+)"')
-        local badge = card:match('data%-state="([^"]*)"%s+class="absolute')
-        if slug and badge then
-            local completed = STATUS_BADGES[Util.trim(badge)]
-            if completed ~= nil then
-                map[slug] = completed
-            end
+        if slug then
+            table.insert(cards, { slug = slug, html = card })
         end
         position = start + #marker
     end
+    return cards
+end
+
+local function cardCompleted(card)
+    local badge = card:match('data%-state="([^"]*)"%s+class="absolute')
+    if not badge then
+        return nil
+    end
+    return STATUS_BADGES[Util.trim(badge)]
+end
+
+-- Trang tìm kiếm nâng cao (1 request) liệt kê thẻ truyện kèm huy hiệu trạng
+-- thái; quick-search không có trạng thái. Trả về bảng slug -> completed.
+function Source:parseStatusMap(html, site)
+    local map = {}
+    for _, card in ipairs(storyCards(html, site)) do
+        local completed = cardCompleted(card.html)
+        if completed ~= nil then
+            map[card.slug] = completed
+        end
+    end
     return map
+end
+
+-- Thể loại: ô chọn của bộ lọc nâng cao nếu trang có, không thì các liên kết
+-- /the-loai/<slug>. Một thể loại có thể có nhiều liên kết, giữ tên đầu tiên.
+function Source:parseGenres(html)
+    local genres, seen = {}, {}
+    local function add(slug, name)
+        name = Util.stripTags(name or "")
+        if name ~= "" and not seen[slug] then
+            seen[slug] = true
+            table.insert(genres, {
+                name = name,
+                url = self.base_url .. "/the-loai/" .. slug,
+            })
+        end
+    end
+    for slug, name in html:gmatch('value="([%w%-]+)"%s+name="genres%[%]"[^>]*>%s*<span[^>]*>([^<]*)</span>') do
+        add(slug, name)
+    end
+    if #genres == 0 then
+        for slug, name in html:gmatch('<a[^>]-href="[^"]*/the%-loai/([%w%-]+)"[^>]*>(.-)</a>') do
+            add(slug, name)
+        end
+    end
+    return genres
+end
+
+function Source:parseListing(html, page)
+    page = page or 1
+    local stories = {}
+    for _, card in ipairs(storyCards(html, self.base_url)) do
+        local image_tag = card.html:match("(<img[^>]*>)") or ""
+        local title = Util.getAttribute(image_tag, "title") or Util.getAttribute(image_tag, "alt")
+        if title and title ~= "" then
+            local latest = tonumber(card.html:match(">%s*Chương%s+(%d+%.?%d*)"))
+            table.insert(stories, {
+                source_id = self.id,
+                title = Util.decodeHtml(title),
+                url = self.base_url .. "/truyen-tranh/" .. card.slug,
+                cover_url = Util.absoluteUrl(self.base_url, Util.getAttribute(image_tag, "src")),
+                kind = self.kind,
+                latest_chapter = latest and latest > 0 and latest or nil,
+                completed = cardCompleted(card.html),
+            })
+        end
+    end
+    -- Trang chỉ có nút "Trang trước"/"Trang sau", không cho biết trang cuối.
+    local total_pages = page
+    for number in html:gmatch('<a href="[^"]*[?&;]page=(%d+)"') do
+        total_pages = math.max(total_pages, tonumber(number))
+    end
+    return {
+        stories = Util.uniqueBy(stories, "url"),
+        genres = self:parseGenres(html),
+        page = page,
+        total_pages = total_pages,
+    }
+end
+
+function Source:fetchListing(path, page, title)
+    page = page or 1
+    local url = self.base_url .. path
+    if page > 1 then
+        url = url .. (path:find("?", 1, true) and "&" or "?") .. "page=" .. page
+    end
+    local html, err = Http:get(url, pageHeaders(self.base_url))
+    if not html then
+        return nil, err
+    end
+    local result = self:parseListing(html, page)
+    result.title = title
+    return result
+end
+
+function Source:getHot(page)
+    return self:fetchListing("/tim-kiem-nang-cao?sort=bookmark", page, "Truyện theo dõi nhiều")
+end
+
+function Source:getCompleted(page)
+    return self:fetchListing("/tim-kiem-nang-cao?status=Ho%C3%A0n%20th%C3%A0nh", page, "Truyện đã hoàn thành")
+end
+
+function Source:getUpdating(page)
+    return self:fetchListing("/tim-kiem-nang-cao?sort=latest", page, "Truyện mới cập nhật")
+end
+
+function Source:getGenre(genre, page)
+    local slug = tostring(genre.url or ""):match("/the%-loai/([%w%-]+)")
+    if not slug then
+        return nil, "Đường dẫn thể loại ZetTruyen không hợp lệ"
+    end
+    local result, err = self:fetchListing("/the-loai/" .. slug, page, genre.name)
+    if result then
+        result.genre = genre
+    end
+    return result, err
+end
+
+function Source:getGenresList()
+    local html, err = Http:get(self.base_url .. "/the-loai", pageHeaders(self.base_url))
+    if not html then
+        return nil, err
+    end
+    return self:parseGenres(html)
 end
 
 function Source:fetchStatusMap(query)

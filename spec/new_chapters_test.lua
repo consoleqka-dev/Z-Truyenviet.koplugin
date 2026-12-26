@@ -237,12 +237,13 @@ assertEqual(nil, favorite("gone"), "Removed story is not re-added")
 fresh = Checker.apply({ { source_id = "truyenqq", url = "a", latest_chapter = 25 } }, 1001)
 assertEqual(0, #fresh, "Same news is not reported twice")
 
-assertEqual("Tủ truyện có chương mới: A (+3)", Checker.message({ { title = "A", count = 3 } }),
-    "Message for one story")
-assertEqual("Tủ truyện có chương mới: A (+1), B (+2), C (+3) và 2 truyện khác", Checker.message({
-    { title = "A", count = 1 }, { title = "B", count = 2 }, { title = "C", count = 3 },
-    { title = "D", count = 4 }, { title = "E", count = 5 },
-}), "Message lists a few stories")
+assertEqual("Tủ truyện có chương mới\n+3 chương · A",
+    table.concat(Checker.messages({ { title = "A", count = 3 } }), "\n"), "Lines for one story")
+assertEqual("Tủ truyện có chương mới\n+1 chương · A\n+2 chương · B\n+3 chương · C\n+4 chương · D\nvà 2 truyện khác",
+    table.concat(Checker.messages({
+        { title = "A", count = 1 }, { title = "B", count = 2 }, { title = "C", count = 3 },
+        { title = "D", count = 4 }, { title = "E", count = 5 }, { title = "F", count = 6 },
+    }), "\n"), "Lists a few stories, one per line")
 
 -- Lịch kiểm tra.
 local function runTimers()
@@ -288,10 +289,22 @@ assertEqual(Checker.key, job.key, "Uses its own background key")
 assertEqual(true, Checker.isRunning(), "Marks itself running")
 Checker.tick()
 assertEqual(1, #fetch.jobs, "Does not start twice")
+-- Trang chủ đang mở vẽ lại số "N mới"; cửa sổ đã đóng thì không.
+local Windows = require("truyenviet/windows")
+local home, closed_home = { updates = 0 }, { updates = 0 }
+for _, widget in ipairs({ home, closed_home }) do
+    widget.updateItems = function(self) self.updates = self.updates + 1 end
+    Windows.track(widget)
+    Windows.setLive(widget)
+end
+Windows.untrack(closed_home)
 job.on_done(true, job.task(), nil)
 assertEqual(false, Checker.isRunning(), "Clears running state")
-assertEqual(1, #shown, "Shows a notification")
-assertEqual("Tủ truyện có chương mới: B (+2)", shown[1].text, "Notification text")
+assertEqual(1, home.updates, "Refreshes the open home menu")
+assertEqual(0, closed_home.updates, "Leaves closed windows alone")
+assertEqual(2, #shown, "Shows one notification per line")
+assertEqual("Tủ truyện có chương mới", shown[1].text, "Notification heading")
+assertEqual("+2 chương · B", shown[2].text, "Notification story line")
 assertEqual(Checker.interval, timers[#timers].delay, "Schedules the next periodic check")
 assertEqual(true, Storage:getNewChapterCheckTime() > 0, "Stores last check time")
 
@@ -300,7 +313,7 @@ timers = {}
 Checker.tick()
 job = fetch.jobs[2]
 job.on_done(false, nil, "cancelled")
-assertEqual(1, #shown, "No notification when cancelled")
+assertEqual(2, #shown, "No notification when cancelled")
 assertEqual(Checker.retry_delay, timers[#timers].delay, "Retries after cancellation")
 assertEqual(0, Storage:getNewChapterCheckTime(), "Cancelled check does not count")
 

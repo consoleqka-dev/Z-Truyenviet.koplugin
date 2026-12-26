@@ -2,6 +2,7 @@ local BackgroundFetch = require("truyenviet/background_fetch")
 local Debug = require("truyenviet/debugger")
 local Storage = require("truyenviet/storage")
 local UIManager = require("ui/uimanager")
+local Windows = require("truyenviet/windows")
 
 -- Kiểm tra ngầm chương mới cho Tủ truyện khi KOReader đang chạy: lúc khởi
 -- động, lúc máy thức dậy, khi có mạng và định kỳ. Việc mạng chạy trong tiến
@@ -14,7 +15,7 @@ local NewChapterChecker = {
     start_delay = 20, -- sau khi khởi động, thức dậy, có mạng
     limit = 30, -- số truyện mỗi lượt, lâu chưa kiểm tra nhất trước
     deadline = 40,
-    shown_titles = 3,
+    shown_titles = 4,
 }
 
 local scheduled
@@ -167,28 +168,26 @@ function NewChapterChecker.apply(results, now)
     return fresh
 end
 
-function NewChapterChecker.message(fresh)
-    local parts = {}
+-- Mỗi truyện một dòng: Notification của KOReader chỉ hiện một dòng và cắt
+-- phần thừa, nên số chương đứng trước tên truyện.
+function NewChapterChecker.messages(fresh)
+    local lines = { "Tủ truyện có chương mới" }
     for index, item in ipairs(fresh) do
         if index > NewChapterChecker.shown_titles then
+            table.insert(lines, string.format("và %d truyện khác", #fresh - index + 1))
             break
         end
-        table.insert(parts, string.format("%s (+%d)", item.title, item.count))
+        table.insert(lines, string.format("+%d chương · %s", item.count, item.title))
     end
-    local text = "Tủ truyện có chương mới: " .. table.concat(parts, ", ")
-    local others = #fresh - #parts
-    if others > 0 then
-        text = text .. string.format(" và %d truyện khác", others)
-    end
-    return text
+    return lines
 end
 
+-- Các Notification tự xếp chồng từ trên xuống, và không chặn thao tác đọc.
 local function notify(fresh)
     local Notification = require("ui/widget/notification")
-    UIManager:show(Notification:new{
-        text = NewChapterChecker.message(fresh),
-        timeout = 8,
-    })
+    for _, line in ipairs(NewChapterChecker.messages(fresh)) do
+        UIManager:show(Notification:new{ text = line, timeout = 8 })
+    end
 end
 
 function NewChapterChecker.cancelSchedule()
@@ -261,6 +260,7 @@ function NewChapterChecker.tick(now)
         Debug.write(string.format("[Chương mới] Kiểm tra %d truyện, lấy được %d, có chương mới %d",
             #stories, #results, #fresh))
         if #fresh > 0 then
+            Windows.refreshLive()
             notify(fresh)
         end
         NewChapterChecker.schedule(NewChapterChecker.interval)

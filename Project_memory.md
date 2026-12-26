@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.6` (`BUILD-1411`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.7` (`BUILD-1412`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -102,7 +102,7 @@ flowchart TD
 | `truyenfull` | Truyện Full | `https://truyenfull.io` | Text | HTML Regex | Nguồn phổ biến, hỗ trợ pagination regex |
 | `truyenqq` | Truyện QQ | `https://truyenqqto.com` | Comic | HTML Regex | Truyện tranh, cào danh sách ảnh chương |
 | `dualeo` | Dưa Leo Truyện | `https://dualeotruyen5.com` | Comic | HTML Regex | Truyện tranh |
-| `truyendich` | Truyện Dịch | `https://truyendich.us` | Text | JSON API + HTML | Tìm kiếm qua `/api/novels/search` (HTML render phía client); `.ai`/`.fit`/`.space` bị nhà mạng VN chặn nên dùng `.us`, URL cũ tự đổi |
+| `truyendich` | Truyện Dịch | `https://truyendich.me` | Text | JSON API + HTML | Tìm kiếm qua `/api/novels/search` (HTML render phía client); `.ai`/`.fit`/`.space`/`.us` bị nhà mạng VN chặn nên dùng `.us`, URL cũ tự đổi |
 | `cbunu` | Cbunu | `https://cucbongunu.com` | Text | HTML + Session | Cần quản lý Set-Cookie trang chủ |
 | `haccbl` | Hắc Cbl | `https://haccbl.top` | Text | HTML + AES/PBKDF2 | Giải mã nội dung chương mã hóa JS |
 | `giatocvuongtai` | Gia Tộc Vương Tài | `https://giatocvuongtai.com` | Text | JSON/HTML | Parse JSON metadata |
@@ -355,6 +355,13 @@ flowchart TD
 - `new_chapter_checker.lua`: hẹn giờ một bộ (bắt đầu sau 20s, mỗi 3h, thử lại 30 phút), chạy `enrichMeta` với `force` trong `BackgroundFetch` (khóa `new-chapters`), tối đa 30 truyện cũ nhất theo `meta_time`, bỏ truyện hoàn thành. Kết quả gộp ở tiến trình cha bằng cách đọc lại Tủ truyện (người dùng có thể đã đổi trong lúc chờ), số chương mới nhất không bao giờ giảm. Gọi lại khi `onResume`/`onNetworkConnected`, hủy khi `onExit`.
 - `enrichMeta` với `force` trước đây vẫn đọc `meta_cache`; giờ bỏ qua bộ nhớ đệm, nếu không kết quả cũ có thể hạ số chương rồi báo lặp lại.
 - Bài học: tác vụ nền tự động phải nhường cho thao tác của người dùng: không bao giờ hủy `BackgroundFetch` hay `DownloadJob` đang chạy, tự kiểm tra `busyReason` rồi hẹn lại; ngược lại tác vụ của người dùng (khóa khác) sẽ hủy nó. Spec stub của `Storage` phải có đủ hàm mới (`markFavoriteSeen`, `newChapterCount`), không thì sort trong `loadFavorites` so sánh với nil.
+
+### 4.47. Sửa các lỗi thấy khi kiểm tra trên Boox (BUILD-1412)
+- `truyendich.us` bị nhà mạng chặn ngày 26/12. Trong khoảng 40 TLD đã thử chỉ `.me` và `.store` là cùng ứng dụng; chọn `.me` vì canonical của trang trỏ về đó. `.store` là dự phòng.
+- ZetTruyen: `getHot`/`getUpdating` dùng `/tim-kiem-nang-cao?sort=bookmark|latest`, `getCompleted` dùng `?status=Hoàn thành`, thể loại dùng `/the-loai/<slug>` (lọc `genres[]` trên trang tìm kiếm trả 500). Trang chỉ có liên kết trước/sau nên `total_pages` là số trang lớn nhất được liên kết, tăng dần khi lật.
+- `showSourceSectionsMenu` lọc mục theo hàm nguồn có (`getHot`, `getCompleted`, `getUpdating`, `getGenre`, `getGenresList`).
+- `Windows.setLive`/`refreshLive`: cửa sổ đang mở có số liệu thay đổi ngầm thì đăng ký để được `updateItems()`. Bảng tham chiếu yếu, bỏ đăng ký khi đóng.
+- Bài học về widget KOReader: `ButtonDialog` chỉ vẽ `title` (bỏ qua `text`), và đóng bằng chạm ra ngoài/Back chỉ gọi `tap_close_callback`. `Notification` chỉ vẽ một dòng, dài thì cắt, nhưng nhiều `Notification` tự xếp chồng xuống dưới; không dùng `InfoMessage` cho thông báo ngầm vì nó nuốt cú chạm.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

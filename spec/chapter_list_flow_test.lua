@@ -206,6 +206,10 @@ for _, name in ipairs({
     package.preload[name] = function() return stub() end
 end
 
+package.preload["truyenviet/helpers"] = function()
+    return stub({ shorten = function(text) return text end })
+end
+
 local Browser = require("truyenviet/browser")
 Browser.triggerPrefetchAndPurge = function() end
 
@@ -495,6 +499,14 @@ do
     Browser:confirmContinue({ story = { source_id = "removed", url = "/x" },
         chapter = { title = "Chương 1", url = "x1" } }, nil, function() homes = homes + 1 end)
     check(#shown == shown_count + 1 and #loads == 2, "nguồn đã gỡ thì báo lỗi")
+    -- Hộp lỗi phải nói rõ lý do (ButtonDialog chỉ vẽ title), và chạm ra ngoài
+    -- cũng quay về như nút "Đóng".
+    local dialog = shown[#shown]
+    check(dialog.title:find("^Thông báo lỗi\n\n.") ~= nil, "hộp lỗi hiện lý do")
+    local homes_before = homes
+    dialog.tap_close_callback()
+    flush()
+    check(homes == homes_before + 1, "chạm ra ngoài hộp lỗi thì quay về")
     Browser.loadStoryPage = loadStoryPage
 end
 

@@ -78,13 +78,16 @@ assertEqual(
 ZetTruyen:getStoryDetails({ url = "https://mirror.example.org/truyen-tranh/one-piece" })
 assertEqual(lastRequest().url, "https://mirror.example.org/truyen-tranh/one-piece", "zettruyen custom host")
 
--- Truyendich: .space (và .ai/.fit cũ) chuyển sang .us.
-assertEqual(Truyendich.base_url, "https://truyendich.us", "truyendich base_url")
+-- Truyendich: .us (và .space/.ai/.fit cũ) chuyển sang .me.
+assertEqual(Truyendich.base_url, "https://truyendich.me", "truyendich base_url")
 
 Truyendich:getChapter({ url = "https://truyendich.space/doc-truyen/abc/chuong-1" })
-assertEqual(lastRequest().url, "https://truyendich.us/doc-truyen/abc/chuong-1", "truyendich .space chapter")
+assertEqual(lastRequest().url, "https://truyendich.me/doc-truyen/abc/chuong-1", "truyendich .space chapter")
 
 Truyendich:getChapter({ url = "https://truyendich.ai/doc-truyen/abc/chuong-2" })
-assertEqual(lastRequest().url, "https://truyendich.us/doc-truyen/abc/chuong-2", "truyendich .ai chapter")
+assertEqual(lastRequest().url, "https://truyendich.me/doc-truyen/abc/chuong-2", "truyendich .ai chapter")
+
+Truyendich:getStoryPage({ url = "https://truyendich.us/doc-truyen/abc" }, 2)
+assertEqual(lastRequest().url, "https://truyendich.me/doc-truyen/abc/trang-2", "truyendich .us story page")
 
 print("source_domains_test: OK")
