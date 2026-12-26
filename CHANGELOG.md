@@ -1,3 +1,15 @@
+## 3.19.8 (BUILD-1413) - 2026-12-26
+
+### Features & Improvements
+- **Nguồn mới Mòe Truyện (truyen.moe)**: tìm kiếm, Truyện Hot, Truyện mới cập nhật, Truyện Hoàn Thành, thông tin truyện và mục lục chương. Trang này khoá ảnh chương nên plugin **không tải và đọc được**; chạm vào chương sẽ hiện hộp **Đọc trên trình duyệt** để mở thẳng trình duyệt của máy hoặc sao chép link. Chương có mật khẩu được đánh dấu "[Khoá]". Mục lục của nguồn này không có nút "Tải truyện".
+- **Mở bằng trình duyệt khi không đọc được**: chương của mọi nguồn lỗi lúc lấy nội dung giờ có thêm nút "Mở trong trình duyệt" và "Sao chép link"; mục lục không tải được cũng có hai nút này cho trang truyện. Nút chỉ hiện trên máy làm được việc đó.
+- **Tủ truyện**: "Đã tải" chuyển xuống cùng dòng với "Dung lượng" ("Đã tải" căn trái, "Dung lượng" căn phải), dòng nguồn gọn lại.
+
+### Tests
+- `spec/truyenmoe_test.lua`: danh mục, tìm kiếm, mục lục nhiều trang, chi tiết.
+- `spec/external_link_test.lua`, `spec/chapter_list_flow_test.lua`: nút mở trình duyệt và sao chép link.
+- `spec/story_results_test.lua`: hai cột "Đã tải" và "Dung lượng".
+
 ## 3.19.7 (BUILD-1412) - 2026-12-26
 
 ### Features & Improvements

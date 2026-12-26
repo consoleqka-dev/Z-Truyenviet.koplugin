@@ -20,6 +20,7 @@ local ChapterPosition = require("truyenviet/chapter_position")
 local ChapterDownloader = require("truyenviet/chapter_downloader")
 local CoverCache = require("truyenviet/cover_cache")
 local CredentialManager = require("truyenviet/credential_manager")
+local ExternalLink = require("truyenviet/external_link")
 local LocalLibrary = require("truyenviet/local_library")
 local Reader = require("truyenviet/reader")
 local ReadingProgress = require("truyenviet/reading_progress")
@@ -110,36 +111,42 @@ end
 
 local Browser = {}
 
-local function showError(message, on_close)
+-- `link` (tuỳ chọn): { url, browse_only } của trang plugin không đọc được, để
+-- thêm nút mở trình duyệt / sao chép. Nguồn browse_only không phải lỗi nên
+-- không có nút "Báo lỗi".
+local function showError(message, on_close, link)
     local text = tostring(message or "Đã xảy ra lỗi không xác định")
+    local browse_only = link and link.browse_only
     local dialog
-    local buttons = {
-        {
+    local function close()
+        UIManager:close(dialog)
+        if on_close then UIManager:nextTick(on_close) end
+    end
+    local buttons = ExternalLink.buttonRows(link and link.url, close)
+
+    if not browse_only then
+        table.insert(buttons, {
             {
-                text = "Đóng",
+                text = "Báo lỗi",
                 callback = function()
                     UIManager:close(dialog)
-                    if on_close then UIManager:nextTick(on_close) end
+                    Browser:showErrorReportDialog(tostring(message), on_close)
                 end,
             },
-        }
-    }
-    
-    local ErrorReporter = require("truyenviet/error_reporter")
-    table.insert(buttons, 1, {
+        })
+    end
+    table.insert(buttons, {
         {
-            text = "Báo lỗi",
-            callback = function()
-                UIManager:close(dialog)
-                Browser:showErrorReportDialog(tostring(message), on_close)
-            end,
-        }
+            text = "Đóng",
+            callback = close,
+        },
     })
 
     -- ButtonDialog chỉ hiện `title`, không có `text`. Đóng bằng cách chạm ra
     -- ngoài hay phím Back cũng phải quay về màn trước như nút "Đóng".
     dialog = ButtonDialog:new{
-        title = "Thông báo lỗi\n\n" .. Util.shorten(text, 400),
+        title = (browse_only and "Đọc trên trình duyệt" or "Thông báo lỗi")
+            .. "\n\n" .. Util.shorten(text, 400),
         buttons = buttons,
         tap_close_callback = function()
             if on_close then UIManager:nextTick(on_close) end
@@ -2768,7 +2775,7 @@ function Browser:loadStoryPage(story, source, page, on_return_callback, auto_ope
             end
         )
         if not page_data then
-            showError(err, on_return_callback)
+            showError(err, on_return_callback, { url = story.url })
             return
         end
         -- Lưu theo thứ tự của nguồn; thứ tự hiển thị áp lại mỗi lần mở.
@@ -3620,7 +3627,7 @@ function Browser:buildChapterItems(page_data, source, on_return_callback)
         table.insert(items, item)
     end
 
-    if #page_data.chapters > 0 then
+    if #page_data.chapters > 0 and not source.browse_only then
         table.insert(items, {
             text = "Tải truyện",
             callback = function()
@@ -3950,6 +3957,23 @@ function Browser:openChapter(view, page_data, source, chapter, on_return_callbac
         return
     end
 
+    local link = { url = chapter.url, browse_only = source.browse_only }
+    -- Không có danh sách chương phía sau (mở thẳng từ nơi khác) thì đóng hộp
+    -- thoại phải dựng lại mục lục.
+    local reopen_list
+    if not view then
+        reopen_list = function()
+            self:showChapterList(page_data, source, on_return_callback)
+        end
+    end
+
+    -- Nguồn chỉ duyệt: chỉ cần đường dẫn, không cần mạng.
+    if source.browse_only then
+        local _, reason = source:getChapter(chapter)
+        showError(reason, reopen_list, link)
+        return
+    end
+
     runOnline(function()
         local payload, fetch_err = withLoading(
             "Đang lấy " .. chapter.title .. "...",
@@ -3958,13 +3982,7 @@ function Browser:openChapter(view, page_data, source, chapter, on_return_callbac
             end
         )
         if not payload then
-            if view then
-                showError(fetch_err)
-            else
-                showError(fetch_err, function()
-                    self:showChapterList(page_data, source, on_return_callback)
-                end)
-            end
+            showError(fetch_err, reopen_list, link)
             return
         end
 
@@ -3990,13 +4008,7 @@ function Browser:openChapter(view, page_data, source, chapter, on_return_callbac
             return
         end
         if not path then
-            if view then
-                showError(build_err)
-            else
-                showError(build_err, function()
-                    self:showChapterList(page_data, source, on_return_callback)
-                end)
-            end
+            showError(build_err, reopen_list, link)
             return
         end
 
@@ -4034,7 +4046,10 @@ function Browser:showChapterActions(view, page_data, source, chapter, on_return_
                 end,
             },
         },
-        {
+    }
+    -- Nguồn chỉ duyệt không tải được gì nên không có "Tải lại chương".
+    if not source.browse_only then
+        table.insert(buttons, {
             {
                 text = "Tải lại chương",
                 callback = function()
@@ -4050,8 +4065,8 @@ function Browser:showChapterActions(view, page_data, source, chapter, on_return_
                     end)
                 end,
             },
-        },
-    }
+        })
+    end
     if downloaded then
         table.insert(buttons, {
             {

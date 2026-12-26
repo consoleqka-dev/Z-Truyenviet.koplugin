@@ -662,4 +662,51 @@ do
     check(current(nil) == nil, "chưa đọc thì mở trang đầu")
 end
 
+-- Nguồn chỉ duyệt: chạm vào chương hiện hộp mở trình duyệt / sao chép link,
+-- không cần mạng và không có nút "Báo lỗi".
+do
+    local url = "https://web.test/truyen/chuong-1"
+    local asked = 0
+    local browse = { id = "web-only", name = "Web", kind = "comic", browse_only = true,
+        getChapter = function()
+            asked = asked + 1
+            return nil, "Không đọc được trong plugin."
+        end }
+    local Device = require("device")
+    Device.canOpenLink = function() return true end
+    Device.openLink = function() return true end
+    Device.hasClipboard = function() return true end
+    Device.input = { setClipboardText = function() end }
+    Builder.getExistingPath = function() return nil end
+    local function labels(dialog)
+        local out = {}
+        for _, row in ipairs(dialog.buttons) do
+            table.insert(out, row[1].text)
+        end
+        return table.concat(out, "|")
+    end
+
+    online = false
+    local chapter = { title = "Chương 1", url = url }
+    local page_data = { story = { source_id = "web-only", url = "https://web.test/t", title = "W" },
+        chapters = { chapter }, page = 1, total_pages = 1 }
+    Browser:openChapter({}, page_data, browse, chapter, function() end)
+    local dialog = lastView()
+    check(asked == 1, "lấy lý do từ nguồn")
+    check(dialog.title:find("^Đọc trên trình duyệt"), "tiêu đề không phải báo lỗi")
+    check(labels(dialog) == "Mở trong trình duyệt|Sao chép link|Đóng", "nút: " .. labels(dialog))
+
+    -- Chạm giữ: nguồn chỉ duyệt không có "Tải lại chương".
+    Browser:showChapterActions({}, page_data, browse, chapter, function() end)
+    check(not labels(lastView()):find("Tải lại chương", 1, true), "không mời tải lại")
+
+    -- Nguồn thường lỗi khi lấy chương: thêm hai nút link, giữ "Báo lỗi".
+    online = true
+    browse.browse_only = nil
+    Browser:openChapter({}, page_data, browse, chapter, function() end)
+    dialog = lastView()
+    check(labels(dialog) == "Mở trong trình duyệt|Sao chép link|Báo lỗi|Đóng",
+        "nút khi lỗi: " .. labels(dialog))
+end
+
 print(string.format("chapter_list_flow_test: %d checks passed", tests_run))

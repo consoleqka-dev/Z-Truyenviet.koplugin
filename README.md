@@ -22,6 +22,7 @@ Plugin KOReader thuần Lua đọc truyện chữ & truyện tranh đa nguồn:
 - Truyện chữ từ [truyenc.com](https://truyenc.com)
 - Truyện chữ từ [akaytruyen.com](https://akaytruyen.com)
 - Truyện chữ từ [conduongbachu.com](https://conduongbachu.com) 
+- Truyện tranh từ [truyen.moe](https://truyen.moe): chỉ tìm kiếm, duyệt và xem mục lục (trang khoá ảnh chương), đọc qua trình duyệt của máy
 
 Plugin tải chương về thư mục dữ liệu KOReader rồi mở bằng trình đọc có sẵn:
 

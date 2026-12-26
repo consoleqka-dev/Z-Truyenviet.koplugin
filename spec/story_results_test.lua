@@ -260,37 +260,12 @@ assertEqual(
     "Invalid latest chapter falls back to count"
 )
 
--- Tủ truyện: số chương đã tải trên tổng số, không có dấu sao
+-- Tủ truyện: dòng nguồn không còn "Đã tải", không có dấu sao
 assertEqual(
-    "truyenqq · Chương 83 · Hoàn thành · Đã tải 78/83",
+    "truyenqq · Chương 83 · Hoàn thành",
     sourceText({ source_id = "truyenqq", latest_chapter = 83, completed = true,
         offline_count = 78, favorite = true }),
-    "Downloaded over latest chapter"
-)
-assertEqual(
-    "Nguồn A · Chương 125 · Đã tải 5/120",
-    sourceText({ source_name = "Nguồn A", chapter_count = 120, latest_chapter = 125, offline_count = 5 }),
-    "Exact count is the total when known"
-)
-assertEqual(
-    "weebcentral · Chương 412 · Đã tải 412/412",
-    sourceText({ source_id = "weebcentral", latest_chapter = 412, offline_count = 412 }),
-    "Every chapter downloaded"
-)
-assertEqual(
-    "weebcentral · Chương 412 · Đã tải hết",
-    sourceText({ source_id = "weebcentral", latest_chapter = 412, offline_count = 418 }),
-    "Extra decimal chapters push the count past the latest chapter"
-)
-assertEqual(
-    "zettruyen · Chương 12 · Chưa tải",
-    sourceText({ source_id = "zettruyen", latest_chapter = 12, offline_count = 0 }),
-    "Nothing downloaded"
-)
-assertEqual(
-    "Nguồn A · Đã tải 6 chương",
-    sourceText({ source_name = "Nguồn A", offline_count = 6 }),
-    "Unknown total"
+    "Library source line has no download count"
 )
 assertEqual(
     "Trên máy · 10 tập",
@@ -307,9 +282,31 @@ assertEqual(
 package.preload["truyenviet/local_library"] = function()
     return { formatSize = function(bytes) return bytes .. " B" end }
 end
-local function detailText(story)
-    return StoryResults.StoryItem.getDetailText({ story = story })
+local function detailTexts(story)
+    return StoryResults.StoryItem.getDetailTexts({ story = story })
 end
+local function detailText(story)
+    local left, right = detailTexts(story)
+    return left or right
+end
+
+-- Tủ truyện: "Đã tải" bên trái, dung lượng bên phải
+local function assertDetail(left, right, story, message)
+    local actual_left, actual_right = detailTexts(story)
+    assertEqual(left, actual_left, message .. " (trái)")
+    assertEqual(right, actual_right, message .. " (phải)")
+end
+assertDetail("Đã tải 78/83", "Dung lượng: 10 B",
+    { latest_chapter = 83, offline_count = 78, size_bytes = 10 }, "Downloaded over latest chapter")
+assertDetail("Đã tải 5/120", nil,
+    { chapter_count = 120, latest_chapter = 125, offline_count = 5 }, "Exact count is the total when known")
+assertDetail("Đã tải 412/412", nil, { latest_chapter = 412, offline_count = 412 }, "Every chapter downloaded")
+assertDetail("Đã tải hết", nil, { latest_chapter = 412, offline_count = 418 },
+    "Extra decimal chapters push the count past the latest chapter")
+assertDetail("Chưa tải", nil, { latest_chapter = 12, offline_count = 0, size_bytes = 0 }, "Nothing downloaded")
+assertDetail("Đã tải 6 chương", nil, { offline_count = 6 }, "Unknown total")
+assertDetail(nil, "Dung lượng: 10 B", { kind = "local", offline_count = 3, size_bytes = 10 },
+    "Local story keeps only the size")
 assertEqual("Đang đọc: Chương 205", detailText({ reading_chapter = "Chương 205" }), "History shows last chapter")
 assertEqual("Dung lượng: 10 B", detailText({ size_bytes = 10 }), "Library shows size")
 assertEqual("Đang đọc: Tập 3", detailText({ reading_chapter = "Tập 3", size_bytes = 10 }),

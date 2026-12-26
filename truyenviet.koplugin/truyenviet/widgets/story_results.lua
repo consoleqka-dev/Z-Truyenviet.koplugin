@@ -106,14 +106,32 @@ local FontHelper = require("truyenviet/font_helper")
         VerticalSpan:new{ width = padding },
         self.source_widget,
     }
-    local detail = self:getDetailText()
-    if detail then
+    local left, right = self:getDetailTexts()
+    if left or right then
+        local function detailWidget(value, max_width)
+            return TextWidget:new{
+                text = value,
+                face = FontHelper:getFace("xx_smallinfofont"),
+                max_width = max_width,
+            }
+        end
         table.insert(text_group, VerticalSpan:new{ width = Size.padding.small })
-        table.insert(text_group, TextWidget:new{
-            text = detail,
-            face = FontHelper:getFace("xx_smallinfofont"),
-            max_width = text_width,
-        })
+        if not right then
+            table.insert(text_group, detailWidget(left, text_width))
+        else
+            -- Trái: "Đã tải"; phải: dung lượng, sát lề phải của dòng.
+            local right_widget = detailWidget(right, text_width)
+            local free = text_width - right_widget:getSize().w
+            local detail_row = HorizontalGroup:new{}
+            if left then
+                local left_widget = detailWidget(left, math.max(free - padding, 1))
+                free = free - left_widget:getSize().w
+                table.insert(detail_row, left_widget)
+            end
+            table.insert(detail_row, HorizontalSpan:new{ width = math.max(free, 0) })
+            table.insert(detail_row, right_widget)
+            table.insert(text_group, detail_row)
+        end
     end
     local row = HorizontalGroup:new{
         align = "center",
@@ -151,7 +169,8 @@ local function numberLabel(value)
     return value % 1 == 0 and string.format("%d", value) or tostring(value)
 end
 
--- Phần "Đã tải X/N" của Tủ truyện (story.offline_count chỉ có ở Tủ truyện).
+-- "Đã tải X/N" của Tủ truyện (story.offline_count chỉ có ở Tủ truyện), hoặc
+-- loại truyện trên máy.
 local function offlineText(story)
     if story.kind == "local" then
         local files = tonumber(story.offline_count)
@@ -165,7 +184,7 @@ local function offlineText(story)
     end
     local downloaded = tonumber(story.offline_count) or 0
     if downloaded <= 0 then
-        return " · Chưa tải"
+        return "Chưa tải"
     end
     local total = tonumber(story.chapter_count)
     if not total or total <= 0 then
@@ -174,11 +193,11 @@ local function offlineText(story)
     if total and total > 0 then
         -- Chương lẻ (411.1, 411.2...) làm số chương đã tải vượt số chương mới nhất.
         if downloaded > total then
-            return " · Đã tải hết"
+            return "Đã tải hết"
         end
-        return string.format(" · Đã tải %d/%s", downloaded, numberLabel(total))
+        return string.format("Đã tải %d/%s", downloaded, numberLabel(total))
     end
-    return string.format(" · Đã tải %d chương", downloaded)
+    return string.format("Đã tải %d chương", downloaded)
 end
 
 function StoryItem:getSourceText()
@@ -205,15 +224,12 @@ function StoryItem:getSourceText()
     if new_chapters and new_chapters > 0 then
         progress = progress .. string.format(" · +%d chương mới", new_chapters)
     end
-    if in_library then
-        progress = progress .. offlineText(self.story)
-    end
     return tostring(self.story.source_name or self.story.source_id)
         .. progress .. favorite
 end
 
--- Dòng 3: chương đọc cuối ở Lịch sử đọc (reading_chapter), dung lượng file
--- trên máy ở Tủ truyện (size_bytes do annotate tính).
+-- Dòng 3: chương đọc cuối ở Lịch sử đọc (reading_chapter); ở Tủ truyện là số
+-- chương đã tải (trái) và dung lượng file trên máy (phải, do annotate tính).
 -- Tên chương nguồn tiếng Anh ("Chapter 57") đọc là "Chương 57", đồng bộ với
 -- "Chương N" ở dòng nguồn.
 local function chapterLabel(title)
@@ -226,7 +242,8 @@ local function chapterLabel(title)
     return title
 end
 
-function StoryItem:getDetailText()
+-- Trả về (trái, phải); phần nào không có là nil.
+function StoryItem:getDetailTexts()
     local reading = self.story.reading_chapter
     if type(reading) == "string" and reading ~= "" then
         reading = chapterLabel(reading)
@@ -236,12 +253,17 @@ function StoryItem:getDetailText()
         end
         return "Đang đọc: " .. reading
     end
+    local downloaded, size
+    -- Truyện trên máy đã ghi loại và số tập ở dòng nguồn.
+    if self.story.kind ~= "local" and self.story.offline_count ~= nil then
+        downloaded = offlineText(self.story)
+    end
     local size_bytes = tonumber(self.story.size_bytes)
     if size_bytes and size_bytes > 0 then
         local LocalLibrary = require("truyenviet/local_library")
-        return "Dung lượng: " .. LocalLibrary.formatSize(size_bytes)
+        size = "Dung lượng: " .. LocalLibrary.formatSize(size_bytes)
     end
-    return nil
+    return downloaded, size
 end
 
 function StoryItem:refreshFavorite()

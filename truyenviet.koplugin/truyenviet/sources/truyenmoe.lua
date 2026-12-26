@@ -1,457 +1,299 @@
 local Http = require("truyenviet/http_client")
 local Util = require("truyenviet/helpers")
 
--- MòeTruyện — truyen.moe
--- Nền tảng manga/manhwa Việt Nam với Cloudflare CDN.
+-- Mòe Truyện (truyen.moe): duyệt, tìm kiếm và xem mục lục.
 --
--- Những gì hoạt động:
---   • Tìm kiếm JSON  GET /search?q=...&limit=20
---   • Danh sách hot  GET /api/markdown/manga?page=N  (Markdown)
---   • Chi tiết + mục lục chương  GET /api/markdown/manga/{slug}?chapterPage=N  (Markdown)
+--   Tìm kiếm    GET /search?q=...            JSON (bắt buộc Accept: application/json)
+--   Danh mục    GET /manga?sort=&status=&page=N            HTML
+--   Mục lục     GET /manga/{slug}?chapterPage=N            HTML, mới nhất trước
+--   Chi tiết    GET /api/markdown/manga/{slug}             Markdown
 --
--- Giới hạn kỹ thuật:
---   Ảnh chương bảo vệ bởi IMGX DRM (canvas + web-worker + signed token).
---   Không có <img src> thật trong HTML. Không thể tải ảnh từ KOReader.
---   getChapter() trả nil + thông báo lỗi có URL để mở trình duyệt ngoài.
---   Chương VIP (nếu có trên truyện khác Naruto) được đánh dấu is_locked=true
---   trong danh sách chương; getChapter() cũng trả thông báo riêng cho trường hợp đó.
+-- Bản Markdown chỉ có trang đầu (thêm page/chapterPage là 404) nên danh mục và
+-- mục lục đọc HTML.
+--
+-- Ảnh chương được trang chủ động bảo vệ (trình đọc IMGX vẽ lên canvas bằng
+-- token ký), HTML không có ảnh trang truyện. Plugin không tìm cách vượt lớp
+-- này: getChapter() chỉ trả thông báo kèm đường dẫn để mở bằng trình duyệt.
 
 local Source = {
-    id             = "truyenmoe",
-    name           = "Mòe Truyện",
-    kind           = "comic",
-    base_url       = "https://truyen.moe",
-    reversed_chapters = false,  -- danh sách trả về mới nhất trước; ta sắp lại tăng dần
+    id                = "truyenmoe",
+    name              = "Mòe Truyện",
+    kind              = "comic",
+    base_url          = "https://truyen.moe",
+    reversed_chapters = true,
+    -- Mục lục không có nút tải.
+    browse_only       = true,
 }
 
--- ─── Headers ────────────────────────────────────────────────────────────────
-
-local function stdHeaders(base_url)
+local function headers(base_url, accept)
     return {
-        ["User-Agent"] = "Mozilla/5.0 (Linux; Android 10; Boox Poke3 Build/QP1A.190711.020) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/107.0.0.0 Mobile Safari/537.36",
-        ["Referer"]    = (base_url or "https://truyen.moe") .. "/",
+        ["User-Agent"] = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/107.0.0.0 Mobile Safari/537.36",
+        ["Referer"] = base_url .. "/",
+        ["Accept"] = accept,
         ["Accept-Language"] = "vi-VN,vi;q=0.9,en;q=0.7",
     }
 end
 
-local function jsonHeaders(base_url)
-    local h = stdHeaders(base_url)
-    h["Accept"] = "application/json"
-    return h
-end
-
--- ─── Helpers ─────────────────────────────────────────────────────────────────
-
--- Trích slug từ URL: https://truyen.moe/manga/2758-naruto → "2758-naruto"
 local function slugOf(url)
-    return tostring(url or ""):match("/manga/([^/?#]+)") or
-           tostring(url or ""):match("/novel/([^/?#]+)")
+    return tostring(url or ""):match("/manga/([^/?#]+)")
 end
 
--- Phát hiện loại truyện từ URL
-local function typeOf(url)
-    return tostring(url or ""):find("/novel/") and "novel" or "manga"
+local function text(value)
+    return Util.trim(Util.decodeHtml(value or ""))
 end
 
--- Parse dòng chương Markdown:
---   - [Chương 1](https://truyen.moe/manga/2758-naruto/chapters/1) — Uzumaki Naruto
---   - [Chương 1 🔒](https://truyen.moe/manga/abc/chapters/1) — VIP Chapter
--- Trả về { title, url, number, is_locked }
-local function parseChapterLine(line)
-    local raw_title, url = line:match("^%- %[(.-)%]%(https?://truyen%.moe/[^/]+/[^/]+/chapters/([^%)]+)%)")
-    if not raw_title or not url then return nil end
+-- Bìa có kèm "#media-fallback=..." dành cho trình duyệt.
+local function coverUrl(value)
+    if type(value) ~= "string" or value == "" then return nil end
+    return (Util.decodeHtml(value):gsub("#.*$", ""))
+end
 
-    -- URL đầy đủ
-    local full_url = "https://truyen.moe/" ..
-        (line:match("%(https?://truyen%.moe/([^%)]+)%)") or ("manga/unknown/chapters/" .. url))
+local function completedFrom(status)
+    status = tostring(status or "")
+    if status:find("Hoàn thành", 1, true) then return true end
+    if status:find("Còn tiếp", 1, true) then return false end
+    return nil
+end
 
-    -- Phát hiện khoá (🔒 hoặc "VIP" trong tên chương)
-    local is_locked = raw_title:find("🔒") ~= nil or
-                      raw_title:find("[Vv][Ii][Pp]") ~= nil or
-                      raw_title:find("khoá") ~= nil or
-                      raw_title:find("khoa") ~= nil
-
-    -- Tên chương sạch
-    local clean_title = raw_title:gsub("🔒", ""):gsub("%s+", " ")
-    clean_title = Util.trim(clean_title)
-
-    -- Số chương: "Chương 10", "Chương 10.5", "Chương 700"
-    local num_str = clean_title:match("[Cc]h%u*%l+%s+([%d%.]+)") or
-                    clean_title:match("[Cc]hapter%s+([%d%.]+)")
-    local number = tonumber(num_str) or 0
-
-    -- Tên phụ sau " — "
-    local subtitle = line:match("%)%s+%-%-%s+(.+)$")
-    local display = clean_title
-    if subtitle and subtitle ~= "" then
-        display = clean_title .. " — " .. Util.trim(subtitle)
+local function highest(html, pattern, floor)
+    local result = floor
+    for number in html:gmatch(pattern) do
+        result = math.max(result, tonumber(number) or floor)
     end
-    if is_locked then
-        display = "[VIP] " .. display
-    end
-
-    return {
-        title     = display,
-        url       = full_url,
-        number    = number,
-        is_locked = is_locked,
-    }
+    return result
 end
 
--- Parse Markdown listing truyện:
---   - [Tiêu đề](https://truyen.moe/manga/slug) — mô tả ngắn
--- Trả về mảng story
-local function parseStoryList(md, source_id)
-    local stories = {}
-    local seen    = {}
-    for line in md:gmatch("[^\n]+") do
-        local title, path = line:match("^%- %[(.-)%]%(https?://truyen%.moe/([^%)]+)%)")
-        if title and path then
-            local kind_seg = path:match("^(manga)") or path:match("^(novel)")
-            if kind_seg then
-                local full_url = "https://truyen.moe/" .. path:gsub("%?.*$", "")
-                if not seen[full_url] then
-                    seen[full_url] = true
-                    local subtitle = line:match("%)%s+%-%-%s+(.+)$")
-                    table.insert(stories, {
-                        source_id = source_id,
-                        title     = Util.decodeHtml(title),
-                        url       = full_url,
-                        kind      = "comic",
-                        summary   = subtitle and Util.trim(subtitle) or nil,
-                    })
-                end
+local function parseListing(html, source)
+    local stories, seen = {}, {}
+    for card in html:gmatch('<article class="manga%-card.-</article>') do
+        local path = card:match('<a href="(/manga/[^"/?#]+)"')
+        local title = card:match('<h3 title="([^"]*)"') or card:match('alt="Bìa ([^"]*)"')
+        if path and title and not seen[path] then
+            seen[path] = true
+            local completed
+            for badge in card:gmatch('<span class="manga%-badge[^"]*">(.-)</span>') do
+                if completed == nil then completed = completedFrom(badge) end
             end
+            table.insert(stories, {
+                source_id = source.id,
+                title = text(title),
+                url = source.base_url .. path,
+                cover_url = coverUrl(card:match('<img src="([^"]+)"')),
+                kind = "comic",
+                completed = completed,
+                latest_chapter = tonumber(
+                    card:match('<span class="manga%-chapter%-label">%s*Ch%.%s*([%d%.]+)')),
+            })
         end
     end
     return stories
 end
 
--- Trích số trang tiếp theo từ Markdown phân trang:
---   [Trang sau](?page=3)  →  3
-local function parseNextPage(md, current_page)
-    local n = md:match("%[Trang sau%]%(%?page=(%d+)%)")
-    if n then return tonumber(n) end
-    -- Nếu Markdown có nội dung và không có "Trang sau" → đây là trang cuối
-    return nil
+local function chapterTitle(number, name)
+    local label = "Chương " .. number
+    name = text(name)
+    -- Nhiều chương đặt tên lại cả số chương ("Chương 133: ...").
+    local escaped = number:gsub("%.", "%%.")
+    for _, prefix in ipairs({ "Chương", "Chapter", "Chap" }) do
+        local rest = name:match("^" .. prefix .. "%s*" .. escaped .. "(.*)$")
+        if rest and not rest:match("^[%.%d]") then
+            name = Util.trim((rest:gsub("^%s*[:%-]", "")))
+            break
+        end
+    end
+    if name == "" then return label end
+    return label .. " — " .. name
 end
 
--- ─── Phân tích chi tiết truyện từ Markdown ──────────────────────────────────
-
--- Mẫu Markdown /api/markdown/manga/{slug}:
---
--- # Naruto
---
--- Naruto Uzumaki là cậu bé ước mơ trở thành Hokage...
---
--- ## Thông tin
--- - Tên khác — Naruto Shippuden
--- - Tác giả — Masashi Kishimoto
--- - Thể loại — Action, Adventure, Fantasy
--- - Tình trạng — Hoàn thành
---
--- ## Chương
--- - [Chương 700](https://truyen.moe/manga/2758-naruto/chapters/700) — Chương cuối
--- ...
-
-local function parseStoryMarkdown(md, story)
-    if not md or md == "" then return {} end
-
-    -- Tiêu đề
-    local title = md:match("^# ([^\n]+)") or (story and story.title) or ""
-    title = Util.trim(title)
-
-    -- Mô tả: đoạn văn trước "## Thông tin" (bỏ dòng tiêu đề đầu)
-    local body_before_info = md:match("^# [^\n]+\n+(.-)## Thông tin")
-    local summary = ""
-    if body_before_info then
-        summary = Util.trim(body_before_info:gsub("\n+", " "))
-    end
-
-    -- Thông tin
-    local info_block = md:match("## Thông tin(.-)##") or md:match("## Thông tin(.-)$")
-    local author, genres_str, status_str, alt_title
-    if info_block then
-        alt_title   = info_block:match("[Tt]ên khác%s*%—%s*([^\n]+)")
-        author      = info_block:match("[Tt]ác giả%s*%—%s*([^\n]+)")
-        genres_str  = info_block:match("[Tt]hể loại%s*%—%s*([^\n]+)")
-        status_str  = info_block:match("[Tt]ình trạng%s*%—%s*([^\n]+)")
-    end
-
-    -- Thể loại → mảng
-    local genres = {}
-    if genres_str then
-        for g in (genres_str .. ","):gmatch("([^,]+),") do
-            local trimmed = Util.trim(g)
-            if trimmed ~= "" then table.insert(genres, trimmed) end
+local function parseChapterList(html, source, story)
+    local chapters, seen = {}, {}
+    for item in html:gmatch('<li class="chapter[" ].-</li>') do
+        local path = item:match('href="(/manga/[^"]+/chapters/[^"?#]+)"')
+        local number = item:match('data%-chapter%-number="([%d%.]+)"')
+        if path and number and not seen[path] then
+            seen[path] = true
+            local locked = item:find("chapter-lock-icon", 1, true) ~= nil
+            local title = chapterTitle(number,
+                item:match('<span class="chapter%-title" title="([^"]*)"'))
+            table.insert(chapters, {
+                source_id = source.id,
+                title = locked and "[Khoá] " .. title or title,
+                url = source.base_url .. path,
+                number = tonumber(number) or 0,
+                is_locked = locked,
+                story_url = story.url,
+            })
         end
     end
-
-    -- Trạng thái
-    local is_completed = nil
-    if status_str then
-        local s = Util.trim(status_str):lower()
-        if s:find("ho[àa]n") then
-            is_completed = true
-        elseif s:find("ti[ếe]p") or s:find("ongoing") or s:find("đang") then
-            is_completed = false
-        end
-    end
-
-    return {
-        title     = title ~= "" and title or (story and story.title),
-        alt_title = alt_title and Util.trim(alt_title) or nil,
-        author    = author and Util.trim(author) or nil,
-        genres    = genres,
-        completed = is_completed,
-        summary   = summary ~= "" and summary or nil,
-    }
-end
-
--- Parse danh sách chương từ Markdown (block "## Chương" hoặc "## Danh sách chương")
-local function parseChapters(md, source_id, story)
-    local chapters = {}
-    local chapter_block = md:match("## Chương(.-)##") or md:match("## Chương(.-)$") or
-                          md:match("## Danh sách chương(.-)##") or md:match("## Danh sách chương(.-)$")
-    if not chapter_block then return chapters end
-
-    for line in chapter_block:gmatch("[^\n]+") do
-        if line:match("^%- %[") then
-            local ch = parseChapterLine(line)
-            if ch then
-                ch.source_id = source_id
-                ch.story_url = story and story.url or nil
-                table.insert(chapters, ch)
-            end
-        end
-    end
-
-    -- Sắp xếp tăng dần theo số chương (mới nhất cuối danh sách = chuẩn KOReader)
-    table.sort(chapters, function(a, b)
-        if a.number ~= b.number then return a.number < b.number end
-        return (a.title or "") < (b.title or "")
-    end)
-
+    table.sort(chapters, function(a, b) return a.number > b.number end)
     return chapters
 end
 
--- ─── API calls ───────────────────────────────────────────────────────────────
+function Source:getHtml(path)
+    return Http:get(self.base_url .. path, headers(self.base_url, "text/html"))
+end
 
 function Source:getMarkdown(path)
-    local url = self.base_url .. path
-    local body, err = Http:get(url, stdHeaders(self.base_url))
+    local body, err = Http:get(self.base_url .. path,
+        headers(self.base_url, "text/markdown"))
     if not body then return nil, err end
-    -- Cloudflare challenge hoặc HTML lỗi
     if body:find("<!DOCTYPE", 1, true) or body:find("<html", 1, true) then
-        return nil, "truyen.moe trả HTML thay vì Markdown — có thể bị Cloudflare chặn"
+        return nil, "truyen.moe trả trang web thay vì dữ liệu (có thể bị Cloudflare chặn)"
     end
     return body
 end
 
--- ─── Public API ──────────────────────────────────────────────────────────────
-
--- Tìm kiếm JSON: GET /search?q={query}&limit=20
 function Source:search(query)
     if not query or Util.trim(query) == "" then return {} end
-    local encoded = Util.urlEncode(query)
-    local url = self.base_url .. "/search?q=" .. encoded .. "&limit=20"
-    local body, err = Http:get(url, jsonHeaders(self.base_url))
+    local url = self.base_url .. "/search?q=" .. Util.urlEncode(query) .. "&limit=20"
+    local body, err = Http:get(url, headers(self.base_url, "application/json"))
     if not body then return nil, err end
 
     local data = Util.parseJson(body)
-    if type(data) ~= "table" then
+    if type(data) ~= "table" or type(data.items) ~= "table" then
         return nil, "truyen.moe: phản hồi tìm kiếm không hợp lệ"
     end
 
-    -- items có thể nằm ở data.items hoặc data trực tiếp
-    local items = type(data.items) == "table" and data.items or
-                  (type(data) == "table" and #data > 0 and data or {})
-
-    local stories = {}
-    local seen = {}
-    for _, item in ipairs(items) do
-        if type(item) == "table" and type(item.slug) == "string" then
-            local content_type = item.contentType or "manga"
-            -- Chỉ lấy manga (truyện tranh)
-            if content_type == "manga" then
-                local slug = item.slug
-                local full_url = self.base_url .. "/manga/" .. slug
-                if not seen[full_url] then
-                    seen[full_url] = true
-                    local completed = nil
-                    if type(item.status) == "string" then
-                        local s = item.status:lower()
-                        if s:find("ho[àa]n") then completed = true
-                        elseif s:find("ti[ếe]p") or s:find("đang") then completed = false
-                        end
-                    end
-                    local cover = type(item.cover) == "string" and item.cover or nil
-                    table.insert(stories, {
-                        source_id = self.id,
-                        title     = Util.decodeHtml(item.title or slug),
-                        url       = full_url,
-                        cover_url = cover,
-                        kind      = "comic",
-                        completed = completed,
-                    })
-                end
-            end
+    local stories, seen = {}, {}
+    for _, item in ipairs(data.items) do
+        if type(item) == "table" and type(item.slug) == "string"
+                and (item.contentType or "manga") == "manga"
+                and not seen[item.slug] then
+            seen[item.slug] = true
+            table.insert(stories, {
+                source_id = self.id,
+                title = text(type(item.title) == "string" and item.title or item.slug),
+                url = self.base_url .. "/manga/" .. item.slug,
+                cover_url = coverUrl(item.cover),
+                kind = "comic",
+                completed = completedFrom(item.status),
+            })
         end
     end
     return stories
 end
 
--- Danh sách Hot: GET /api/markdown/manga?page=N
-function Source:getHot(page)
+function Source:fetchListing(query, page, title)
     page = page or 1
-    local path = "/api/markdown/manga"
-    if page > 1 then path = path .. "?page=" .. page end
-    local md, err = self:getMarkdown(path)
-    if not md then return nil, err end
+    local parts = {}
+    if query then table.insert(parts, query) end
+    if page > 1 then table.insert(parts, "page=" .. page) end
+    local path = "/manga"
+    if #parts > 0 then path = path .. "?" .. table.concat(parts, "&") end
 
-    local stories = parseStoryList(md, self.id)
-    local next_p = parseNextPage(md, page)
-    local total_pages = next_p and (next_p - 1 + 1) or page  -- bảo thủ: không biết tổng
-    if next_p then total_pages = page + 1 end                 -- có trang sau → tối thiểu page+1
-
+    local html, err = self:getHtml(path)
+    if not html then return nil, err end
+    local stories = parseListing(html, self)
+    if #stories == 0 and not html:find("manga-card", 1, true) then
+        return nil, "truyen.moe: không đọc được danh mục truyện"
+    end
     return {
-        stories     = stories,
-        page        = page,
-        total_pages = total_pages,
-        title       = "Truyện Tranh Hot",
+        stories = stories,
+        page = page,
+        total_pages = highest(html, 'data%-manga%-catalog%-page="(%d+)"', page),
+        title = title,
     }
 end
 
--- Danh sách mới: giống Hot (cùng endpoint, truyen.moe không có endpoint riêng)
-function Source:getLatest(page)
-    local res = self:getHot(page)
-    if res then res.title = "Truyện Tranh Mới Nhất" end
-    return res
+function Source:getHot(page)
+    return self:fetchListing("sort=views_desc", page, "Truyện Hot")
 end
 
--- Chi tiết truyện: GET /api/markdown/manga/{slug}
+function Source:getUpdating(page)
+    return self:fetchListing(nil, page, "Truyện mới cập nhật")
+end
+
+function Source:getCompleted(page)
+    return self:fetchListing("status=" .. Util.urlEncode("Hoàn thành"), page,
+        "Truyện đã hoàn thành")
+end
+
 function Source:getStoryDetails(story)
     local slug = slugOf(story.url)
-    if not slug then return nil, "Không lấy được slug từ URL: " .. tostring(story.url) end
-    local kind = typeOf(story.url)
-    local path = "/api/markdown/" .. kind .. "/" .. slug
-    local md, err = self:getMarkdown(path)
+    if not slug then return nil, "Đường dẫn truyện không hợp lệ: " .. tostring(story.url) end
+    local md, err = self:getMarkdown("/api/markdown/manga/" .. slug)
     if not md then return nil, err end
 
-    local info = parseStoryMarkdown(md, story)
+    local info = md:match("\n## Thông tin(.-)\n## ") or md:match("\n## Thông tin(.*)$") or ""
+    local function field(label)
+        local value = info:match("\n%- " .. label .. " — ([^\n]+)")
+        return value and Util.trim(value) or nil
+    end
 
-    -- Cover: lấy từ og:image trong amp page nếu chưa có
-    local cover = story.cover_url
-    if not cover then
-        -- Thử fetch AMP page để lấy og:image
-        local amp_url = self.base_url .. "/amp/" .. kind .. "/" .. slug
-        local amp_body = Http:get(amp_url, stdHeaders(self.base_url))
-        if amp_body then
-            cover = amp_body:match('<meta[^>]+property="og:image"[^>]+content="([^"]+)"') or
-                    amp_body:match('<meta[^>]+content="([^"]+)"[^>]+property="og:image"')
+    local genres = {}
+    for genre in (field("Thể loại") or ""):gmatch("[^,]+") do
+        table.insert(genres, Util.trim(genre))
+    end
+
+    -- Mô tả nằm giữa tiêu đề và "## Thông tin", sau dòng "[Trang gốc](...)".
+    local lines = {}
+    for line in (md:match("^# [^\n]*\n(.-)\n## ") or ""):gmatch("[^\n]+") do
+        if not line:match("^%[.-%]%(https?://[^%)]*%)%s*$") then
+            table.insert(lines, Util.trim(line))
         end
     end
 
+    local status = field("Tình trạng")
     return {
-        title     = info.title or story.title,
-        author    = info.author,
-        genres    = info.genres,
-        completed = info.completed,
-        summary   = info.summary,
-        cover_url = cover or story.cover_url,
-        url       = story.url,
-        source_id = self.id,
-        kind      = "comic",
+        author = field("Tác giả"),
+        genres = genres,
+        status = status,
+        completed = completedFrom(status),
+        description = table.concat(lines, "\n"),
     }
 end
 
--- Lấy một trang mục lục chương: GET /api/markdown/manga/{slug}?chapterPage=N
 function Source:getStoryPage(story, page)
     page = page or 1
     local slug = slugOf(story.url)
-    if not slug then return nil, "Không lấy được slug từ URL: " .. tostring(story.url) end
-    local kind = typeOf(story.url)
-    local path = "/api/markdown/" .. kind .. "/" .. slug
+    if not slug then return nil, "Đường dẫn truyện không hợp lệ: " .. tostring(story.url) end
+    local path = "/manga/" .. slug
     if page > 1 then path = path .. "?chapterPage=" .. page end
 
-    local md, err = self:getMarkdown(path)
-    if not md then return nil, err end
-
-    local chapters = parseChapters(md, self.id, story)
-
-    -- Phát hiện có trang chương tiếp không
-    local next_p = md:match("%[Đọc tiếp danh sách chương%]%(%?chapterPage=(%d+)%)")
-    local total_pages = page
-    if next_p then total_pages = page + 1 end
-
+    local html, err = self:getHtml(path)
+    if not html then return nil, err end
+    local chapters = parseChapterList(html, self, story)
+    if #chapters == 0 then
+        return nil, "truyen.moe: không đọc được mục lục chương"
+    end
+    if not story.cover_url then
+        story.cover_url = coverUrl(html:match('property="og:image" content="([^"]+)"'))
+    end
     return {
-        chapters    = chapters,
-        page        = page,
-        total_pages = total_pages,
+        story = story,
+        chapters = chapters,
+        page = page,
+        total_pages = highest(html, "chapterPage=(%d+)", page),
     }
 end
 
--- Alias
-function Source:getChapters(story)
-    return self:getStoryPage(story, 1)
-end
-
--- fetchSearchMeta: lấy số chương mới nhất và trạng thái hoàn thành
+-- Chương mới nhất và trạng thái, cho kết quả tìm kiếm và Tủ truyện.
 function Source:fetchSearchMeta(story)
     local slug = slugOf(story.url)
     if not slug then return story end
-    local kind = typeOf(story.url)
-    local path = "/api/markdown/" .. kind .. "/" .. slug
-    local md, _ = self:getMarkdown(path)
+    local md = self:getMarkdown("/api/markdown/manga/" .. slug)
     if not md then return story end
 
-    local info = parseStoryMarkdown(md, story)
-    if info.completed ~= nil then story.completed = info.completed end
+    local completed = completedFrom(md:match("\n%- Tình trạng — ([^\n]+)"))
+    if completed ~= nil then story.completed = completed end
 
-    -- Đếm chương cao nhất
-    local max_num = 0
-    for line in md:gmatch("[^\n]+") do
-        if line:match("^%- %[") then
-            local ch = parseChapterLine(line)
-            if ch and ch.number > max_num then max_num = ch.number end
-        end
+    local latest = 0
+    for number in md:gmatch("\n%- %[Ch%S*%s+([%d%.]+)") do
+        latest = math.max(latest, tonumber(number) or 0)
     end
-    if max_num > 0 then story.latest_chapter = max_num end
-
+    if latest > 0 then story.latest_chapter = latest end
     return story
 end
 
--- ─── Đọc chương ──────────────────────────────────────────────────────────────
--- truyen.moe dùng IMGX DRM: ảnh render qua canvas + web-worker + signed token.
--- Không có <img src> thật trong HTML; không thể tải ảnh từ KOReader.
-
-local LOCKED_MSG = "Chương VIP — cần đăng nhập và mua trên truyen.moe."
-local DRM_MSG = "truyen.moe bảo vệ ảnh bằng IMGX DRM (canvas + web-worker).\n" ..
-    "KOReader không thể tải ảnh vì server không trả URL trực tiếp.\n\n" ..
-    "👉 Mở chương trong trình duyệt: "
-
 function Source:getChapter(chapter)
-    -- Thông báo khác nhau tuỳ chương VIP hay chương thường
-    if chapter.is_locked then
-        return nil, LOCKED_MSG .. "\n\n👉 URL: " .. (chapter.url or "")
-    end
-    return nil, DRM_MSG .. (chapter.url or "")
+    local reason = chapter.is_locked
+        and "Chương này có mật khẩu trên truyen.moe."
+        or "truyen.moe khoá ảnh chương nên plugin không tải và đọc được."
+    return nil, reason .. "\nHãy mở bằng trình duyệt:\n" .. tostring(chapter.url or "")
 end
-
-function Source:getChapterAsync(chapter, callback)
-    local result, err = self:getChapter(chapter)
-    if callback then callback(result, err) end
-    return result, err
-end
-
--- ─── Ảnh bìa ─────────────────────────────────────────────────────────────────
 
 function Source:getCoverHeaders()
-    return stdHeaders(self.base_url)
-end
-
-function Source:getImageHeaders()
-    return stdHeaders(self.base_url)
+    return headers(self.base_url, "image/webp,image/*,*/*;q=0.8")
 end
 
 return Source

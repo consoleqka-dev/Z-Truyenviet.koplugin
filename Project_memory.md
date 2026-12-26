@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.7` (`BUILD-1412`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.8` (`BUILD-1413`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -120,6 +120,7 @@ flowchart TD
 | `metruyenchuvn` | Mê Truyện Chữ VN | `https://metruyenchu.com.vn` | Text | HTML Regex | Parsing DOM chuẩn |
 | `conduongbachu` | Con Đường Bá Chủ | `https://conduongbachu.com` | Text | **WordPress REST API** | `/wp-json/wp/v2/posts`, kiểm tra `X-WP-Total` |
 | `xtruyen` | X-Truyện | `https://xtruyen.vn` | Text | **Zlib + Base64 decode** | Giải mã chuỗi mã hóa `data_x` qua `ffi/zlib` |
+| `truyenmoe` | Mòe Truyện | `https://truyen.moe` | Comic | JSON search + HTML + Markdown | Chỉ duyệt: ảnh chương được trang khoá (xem 4.48) |
 
 ---
 
@@ -362,6 +363,12 @@ flowchart TD
 - `showSourceSectionsMenu` lọc mục theo hàm nguồn có (`getHot`, `getCompleted`, `getUpdating`, `getGenre`, `getGenresList`).
 - `Windows.setLive`/`refreshLive`: cửa sổ đang mở có số liệu thay đổi ngầm thì đăng ký để được `updateItems()`. Bảng tham chiếu yếu, bỏ đăng ký khi đóng.
 - Bài học về widget KOReader: `ButtonDialog` chỉ vẽ `title` (bỏ qua `text`), và đóng bằng chạm ra ngoài/Back chỉ gọi `tap_close_callback`. `Notification` chỉ vẽ một dòng, dài thì cắt, nhưng nhiều `Notification` tự xếp chồng xuống dưới; không dùng `InfoMessage` cho thông báo ngầm vì nó nuốt cú chạm.
+
+### 4.48. Nguồn Mòe Truyện và dòng "Đã tải" (BUILD-1413)
+- truyen.moe: tìm kiếm là `/search?q=` với `Accept: application/json` (không có thì 406). Danh mục `/manga?sort=views_desc|status=Hoàn thành&page=N` và mục lục `/manga/<slug>?chapterPage=N` (30 chương, mới nhất trước, `reversed_chapters = true`) đọc từ HTML. `/api/markdown/...` chỉ có trang đầu (thêm `page`/`chapterPage` là 404), chỉ dùng cho chi tiết và chương mới nhất.
+- Ảnh chương được trang chủ động khoá (trình đọc IMGX trên canvas, token ký). Quyết định: không vượt; `getChapter` chỉ trả thông báo và đường dẫn.
+- Trang plugin không đọc được thì đưa người dùng ra trình duyệt: `truyenviet/external_link.lua` dựng nút từ `Device:openLink` và `Device.input.setClipboardText`, chỉ khi `canOpenLink`/`hasClipboard`. Nguồn `browse_only` hiện hộp này ngay, không hỏi mạng, không có "Báo lỗi".
+- Bài học: bản đầu viết theo dữ liệu tự đoán nên 9/46 test hỏng và phân trang sai; fixture phải rút từ phản hồi thật, và chạy thử module với trang thật trước khi cài lên máy. Lớp ký tự Lua như `[àa]` không khớp chữ có dấu (nhiều byte): dùng `find` thuần.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

@@ -77,7 +77,8 @@ local function harness(options)
         "ui/widget/textviewer", "ui/trapper", "truyenviet/async_pool",
         "truyenviet/background_fetch", "truyenviet/chapter_cache",
         "truyenviet/chapter_downloader", "truyenviet/cover_cache",
-        "truyenviet/credential_manager", "truyenviet/local_library",
+        "truyenviet/credential_manager", "truyenviet/external_link",
+        "truyenviet/local_library",
         "truyenviet/search_service", "truyenviet/source_registry",
         "truyenviet/widgets/story_results", "truyenviet/helpers",
         "truyenviet/windows", "socket" }) do
