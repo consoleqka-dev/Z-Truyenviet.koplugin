@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.11` (`BUILD-1416`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.12` (`BUILD-1417`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -388,6 +388,11 @@ flowchart TD
 - **Nguyên nhân:** bước "xóa file gốc" duyệt `lfs.dir` và xóa mọi file trong thư mục truyện, kể cả CBZ/PDF chưa gộp (tái hiện trên Boox bằng truyện thử). Tùy chọn "EPUB" ghi HTML thường vào file đuôi `.epub`; KOReader đoán được nội dung nên lỗi bị che.
 - **Cách sửa:** chỉ xóa đúng các chương có trong file gộp, sau khi file tạm `.part` đã ghi xong và đổi tên. EPUB đóng gói bằng `ffi/archiver` trong `truyenviet/epub_writer.lua`: `mimetype` đứng đầu và không nén, mỗi chương một XHTML, chỉ giữ chữ vì HTML của nguồn không chắc đúng XML.
 - **Bài học:** thao tác xóa phải lấy danh sách từ chính những gì đã xử lý, không lấy từ thư mục. "Mở được trong KOReader" không chứng minh file đúng định dạng.
+
+### 4.52. Gộp truyện tranh thành tập CBZ (BUILD-1417)
+- **Yêu cầu:** gộp chương CBZ để bớt file, không trộn với chương chữ.
+- **Cách làm:** `truyenviet/comic_merger.lua` chép nguyên ảnh sang `cNNNN_pNNNN.ext` (nén `store`), chia tập ~300 MB, mỗi tập tối thiểu 2 chương. Ghi `handmade_toc` (tiêu đề "Chương N") và `truyenviet_chapter_progress` vào sidecar, đúng dạng tệp trọn bộ mà `Storage:getOfflineIndex` đã đọc được.
+- **Bài học:** `Archiver.Writer:close()` của KOReader không báo lỗi, nên trước khi xóa chương gốc phải đọc lại file và kiểm tra bản ghi cuối zip (`PK\5\6`). `Trapper:dismissableRunInSubprocess` chỉ chạy tiến trình con khi gọi bên trong `Trapper:wrap`; trước đây gộp file chạy thẳng trên luồng giao diện.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

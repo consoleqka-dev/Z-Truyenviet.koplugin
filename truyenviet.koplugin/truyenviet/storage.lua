@@ -1217,7 +1217,7 @@ function Storage:mergeChapters(source, story, options)
             end
         end
         if #chapters == 0 then
-            return nil, "Không có chương chữ nào để gộp (file CBZ/PDF không gộp được)"
+            return nil, "Không có chương chữ nào để gộp (CBZ gộp riêng, PDF không gộp được)"
         end
 
         local raw_name = options.output_filename
@@ -1411,6 +1411,29 @@ function Storage:mergeChapters(source, story, options)
     else
         return nil, tostring(res)
     end
+end
+
+-- Chương ảnh: gộp thành các tập CBZ trong thư mục tải của truyện (không bao giờ
+-- ghi hay xóa trong thư mục gắn ngoài).
+function Storage:mergeComics(source, story, options)
+    options = options or {}
+    local ok, result, err = pcall(function()
+        local name = options.output_filename
+        if not name or name == "" then
+            name = (story.title or story.url or "story") .. "_gop"
+        end
+        return require("truyenviet/comic_merger").merge{
+            files = self:listDownloadedChapters(source, story),
+            dest_dir = self:getDownloadDir(source.id, story.url),
+            name = Util.safeName(name, "story"),
+            delete_source = options.delete_source_files == true and not self:getLinkedDir(story),
+            volume_bytes = options.volume_bytes,
+        }
+    end)
+    if ok then
+        return result, err
+    end
+    return nil, tostring(result)
 end
 
 function Storage:mergeChaptersToEpub(source, story, output_path)

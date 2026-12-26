@@ -5360,11 +5360,80 @@ function Browser:showFirecrawlKeyDialog(on_return)
     UIManager:show(dialog)
 end
 
+-- Chạy trong tiến trình con: chương chữ thành EPUB/HTML, chương CBZ thành các
+-- tập CBZ. Trả một bảng duy nhất để chuyển được về tiến trình chính.
+local function runMerge(source, story, options, has_text, comic_count)
+    local result = {}
+    if has_text then
+        local path, err, chapters, summary = Storage:mergeChapters(source, story, options)
+        result.text = {
+            path = path, err = err, count = chapters and #chapters or 0,
+            deleted = summary and summary.deleted or 0,
+        }
+    end
+    if comic_count > 1 then
+        local summary, err = Storage:mergeComics(source, story, options)
+        result.comic = summary or { err = err }
+    end
+    return result
+end
+
+local function mergeMessage(result, format, other_count)
+    local lines, succeeded = {}, false
+    local function add(text) lines[#lines + 1] = text end
+    local text, comic = result.text, result.comic
+    if text then
+        if text.path then
+            succeeded = true
+            add(string.format("Đã gộp %d chương chữ (%s):\n%s", text.count, format:upper(), text.path))
+            if text.deleted > 0 then add(string.format("Đã xóa %d file chương chữ đã gộp.", text.deleted)) end
+        else
+            add("Lỗi gộp chương chữ: " .. tostring(text.err))
+        end
+    end
+    if comic then
+        if comic.volumes then
+            succeeded = true
+            local names = {}
+            for _, path in ipairs(comic.volumes) do names[#names + 1] = path:match("[^/]+$") end
+            add(string.format("Đã gộp %d chương ảnh thành %d tập CBZ trong thư mục truyện:\n%s",
+                comic.merged, #comic.volumes, table.concat(names, "\n")))
+            if comic.deleted > 0 then add(string.format("Đã xóa %d file chương ảnh đã gộp.", comic.deleted)) end
+            if comic.already > 0 then add(string.format("%d chương đã có trong tập gộp trước, giữ nguyên.", comic.already)) end
+            if comic.unnumbered > 0 then add(string.format("%d file CBZ không rõ số chương, giữ nguyên.", comic.unnumbered)) end
+            if comic.unreadable > 0 then add(string.format("%d file CBZ không đọc được hết, giữ nguyên.", comic.unreadable)) end
+        else
+            add("Lỗi gộp chương ảnh: " .. tostring(comic.err))
+        end
+    end
+    if other_count > 0 then
+        add(string.format("%d file khác (PDF/EPUB...) không được gộp.", other_count))
+    end
+    return table.concat(lines, "\n\n"), succeeded
+end
+
 function Browser:showMergeOptionsDialog(item, on_return)
     local Storage = require("truyenviet/storage")
     local source = { id = item.source_id }
     local story = { title = item.story_slug, url = item.story_slug }
-    
+
+    local text_count, comic_count, other_count = 0, 0, 0
+    for _, chapter in ipairs(Storage:listDownloadedChapters(source, story)) do
+        if chapter.is_text then
+            text_count = text_count + 1
+        elseif chapter.filename:lower():find("%.cbz$") then
+            comic_count = comic_count + 1
+        else
+            other_count = other_count + 1
+        end
+    end
+    local has_text = text_count > 0
+    if not has_text and comic_count < 2 then
+        UIManager:show(InfoMessage:new{ title = "Truyện Việt", text = "Không có đủ chương để gộp." })
+        if on_return then on_return() end
+        return
+    end
+
     local default_name = (item.story_slug or "truyen"):gsub("[^%w_]", "_") .. "_gop"
     local options = {
         format = "epub",              -- "epub" or "html"
@@ -5375,100 +5444,95 @@ function Browser:showMergeOptionsDialog(item, on_return)
     }
 
     local function refreshMenu()
-        local items = {
-            {
-                text = "1. Định dạng file: [ " .. options.format:upper() .. " (." .. options.format .. ") ]",
-                callback = function()
-                    options.format = (options.format == "epub") and "html" or "epub"
-                    refreshMenu()
-                end,
-            },
-            {
-                text = "2. Bao gồm Ảnh bìa: [ " .. (options.include_cover and "☑ BẬT" or "☐ TẮT") .. " ]",
-                callback = function()
-                    options.include_cover = not options.include_cover
-                    refreshMenu()
-                end,
-            },
-            {
-                text = "3. Tạo Mục lục (Links nhảy): [ " .. (options.include_toc and "☑ BẬT" or "☐ TẮT") .. " ]",
-                callback = function()
-                    options.include_toc = not options.include_toc
-                    refreshMenu()
-                end,
-            },
-            {
-                text = "4. Tên file xuất ra: [ " .. options.output_filename .. "." .. options.format .. " ]",
-                callback = function()
-                    local InputDialog = require("ui/widget/inputdialog")
-                    local dlg
-                    dlg = InputDialog:new{
-                        title = "Nhập tên file xuất ra",
-                        description = "Tên file (không cần nhập đuôi file):",
-                        input = options.output_filename,
-                        buttons = {
-                            {
-                                { text = "Hủy", callback = function() UIManager:close(dlg) end },
-                                {
-                                    text = "Đồng ý",
-                                    is_default = true,
-                                    callback = function()
-                                        local val = dlg:getInputText():match("^%s*(.-)%s*$")
-                                        if val and val ~= "" then
-                                            options.output_filename = val
-                                        end
-                                        UIManager:close(dlg)
-                                        refreshMenu()
-                                    end,
-                                },
-                            }
-                        }
+        local items = {}
+        local function add(text, callback)
+            items[#items + 1] = { text = string.format("%d. %s", #items + 1, text), callback = callback }
+        end
+        local function toggle(value)
+            return value and "☑ BẬT" or "☐ TẮT"
+        end
+        if has_text then
+            add("Định dạng file chữ: [ " .. options.format:upper() .. " (." .. options.format .. ") ]", function()
+                options.format = (options.format == "epub") and "html" or "epub"
+                refreshMenu()
+            end)
+            add("Bao gồm Ảnh bìa: [ " .. toggle(options.include_cover) .. " ]", function()
+                options.include_cover = not options.include_cover
+                refreshMenu()
+            end)
+            add("Tạo Mục lục (Links nhảy): [ " .. toggle(options.include_toc) .. " ]", function()
+                options.include_toc = not options.include_toc
+                refreshMenu()
+            end)
+        end
+        if comic_count > 1 then
+            add("Chương ảnh: gộp thành CBZ, mỗi tập khoảng 300 MB", function() end)
+        end
+        add("Tên file xuất ra: [ " .. options.output_filename .. " ]", function()
+            local InputDialog = require("ui/widget/inputdialog")
+            local dlg
+            dlg = InputDialog:new{
+                title = "Nhập tên file xuất ra",
+                description = "Tên file (không cần nhập đuôi file):",
+                input = options.output_filename,
+                buttons = {
+                    {
+                        { text = "Hủy", callback = function() UIManager:close(dlg) end },
+                        {
+                            text = "Đồng ý",
+                            is_default = true,
+                            callback = function()
+                                local val = dlg:getInputText():match("^%s*(.-)%s*$")
+                                if val and val ~= "" then
+                                    options.output_filename = val
+                                end
+                                UIManager:close(dlg)
+                                refreshMenu()
+                            end,
+                        },
                     }
-                    UIManager:show(dlg)
-                end,
-            },
-            {
-                text = "5. Xóa các chương chữ đã gộp: [ " .. (options.delete_source_files and "☑ BẬT" or "☐ TẮT") .. " ]",
-                callback = function()
-                    options.delete_source_files = not options.delete_source_files
-                    refreshMenu()
-                end,
-            },
-            {
-                text = "⚡ BẮT ĐẦU GỘP FILE",
-                mandatory = "Thực hiện",
-                callback = function()
-                    local Trapper = require("ui/trapper")
-                    local completed, out_path, err, chapters, summary = Trapper:dismissableRunInSubprocess(
+                }
+            }
+            UIManager:show(dlg)
+        end)
+        add("Xóa các chương đã gộp: [ " .. toggle(options.delete_source_files) .. " ]", function()
+            options.delete_source_files = not options.delete_source_files
+            refreshMenu()
+        end)
+        items[#items + 1] = {
+            text = "⚡ BẮT ĐẦU GỘP FILE",
+            mandatory = "Thực hiện",
+            callback = function()
+                local Trapper = require("ui/trapper")
+                -- Gộp truyện tranh mất vài phút: phải ở ngoài luồng giao diện.
+                Trapper:wrap(function()
+                    local release_screen = require("truyenviet/download_job").keepScreenOn()
+                    local completed, result = Trapper:dismissableRunInSubprocess(
                         function()
-                            return Storage:mergeChapters(source, story, options)
+                            return runMerge(source, story, options, has_text, comic_count)
                         end,
-                        "Đang xử lý & gộp file (" .. options.format:upper() .. ")..."
+                        "Đang gộp file... (chạm để hủy)"
                     )
-
+                    release_screen()
                     if not completed then
+                        require("truyenviet/comic_merger").cleanupPartials(
+                            Storage:getDownloadDir(source.id, story.url))
                         UIManager:show(InfoMessage:new{ title = "Truyện Việt", text = "Đã hủy thao tác gộp file." })
                         return
                     end
-
-                    if out_path then
-                        local msg = string.format("Đã gộp thành công %d chương (%s)!\n\nLưu tại:\n%s", #(chapters or {}), options.format:upper(), tostring(out_path))
-                        if summary and summary.deleted > 0 then
-                            msg = msg .. string.format("\n\nĐã xóa %d file chương đã gộp.", summary.deleted)
-                        end
-                        if summary and summary.skipped > 0 then
-                            msg = msg .. string.format("\n\n%d file CBZ/PDF/EPUB không được gộp, vẫn giữ nguyên.", summary.skipped)
-                        end
-                        UIManager:show(InfoMessage:new{
-                            title = "Truyện Việt - Thành công",
-                            text = msg,
-                        })
-                        if on_return then on_return() end
-                    else
-                        showError("Lỗi gộp file: " .. tostring(err))
+                    if type(result) ~= "table" then
+                        showError("Lỗi gộp file không mong muốn")
+                        return
                     end
-                end,
-            },
+                    local message, succeeded = mergeMessage(result, options.format, other_count)
+                    if not succeeded then
+                        showError(message)
+                        return
+                    end
+                    UIManager:show(InfoMessage:new{ title = "Truyện Việt - Gộp file", text = message })
+                    if on_return then on_return() end
+                end)
+            end,
         }
 
         local view = ListView:new{

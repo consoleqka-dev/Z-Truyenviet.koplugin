@@ -56,6 +56,17 @@ local function releaseScreen()
     end
 end
 
+-- Cho việc dài khác (gộp file): giữ màn hình sáng, trả về hàm nhả.
+local function keepScreenOn()
+    local held = holdScreenOn()
+    return function(job_holds_screen)
+        if held and not job_holds_screen then
+            releaseScreen()
+        end
+        held = false
+    end
+end
+
 -- Tải chương trong tiến trình con (fork) để giao diện chính không bị chặn,
 -- kể cả khi đang đọc truyện khác. Tiến trình con ghi tiến độ ra một file nhỏ
 -- (ghi file tạm rồi rename), kết quả cuối gửi qua pipe; tiến trình chính
@@ -71,6 +82,14 @@ local DownloadJob = {
 
 local active
 local subscribers = {}
+
+function DownloadJob.keepScreenOn()
+    local release = keepScreenOn()
+    return function()
+        -- Đang tải nền thì để lượt tải tự nhả màn hình.
+        release(active ~= nil and active.holds_screen)
+    end
+end
 
 local function notify(status)
     for _, callback in ipairs(subscribers) do

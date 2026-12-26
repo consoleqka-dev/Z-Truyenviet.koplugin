@@ -1,3 +1,12 @@
+## 3.19.12 (BUILD-1417) - 2026-12-26
+
+### Features & Improvements
+- **Gộp được truyện tranh (CBZ)**: nút Gộp file tự chọn theo nội dung. Chương chữ thành một EPUB/HTML, chương CBZ thành các tập CBZ khoảng 300 MB, không nén lại ảnh.
+- Tập CBZ nằm ngay trong thư mục truyện, có mục lục theo chương và giữ tiến độ đã đọc; plugin vẫn coi các chương đó là đã tải và mở đúng trang.
+- Chọn "Xóa các chương đã gộp" thì mỗi tập chỉ xóa chương gốc sau khi đã ghi và kiểm tra xong tập đó, nên chỉ cần trống khoảng một tập.
+- File không rõ số chương, CBZ hỏng và chương trong thư mục gắn ngoài được giữ nguyên.
+- Gộp chạy nền có hộp thông báo, chạm để hủy, và giữ màn hình sáng trong lúc gộp.
+
 ## 3.19.11 (BUILD-1416) - 2026-12-26
 
 ### Bug Fixes
