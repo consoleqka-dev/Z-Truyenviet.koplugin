@@ -4,6 +4,7 @@ local UIManager = require("ui/uimanager")
 
 local Windows = {
     open = setmetatable({}, { __mode = "k" }),
+    live = setmetatable({}, { __mode = "k" }),
 }
 
 function Windows.track(widget)
@@ -12,6 +13,21 @@ end
 
 function Windows.untrack(widget)
     Windows.open[widget] = nil
+    Windows.live[widget] = nil
+end
+
+-- Danh sách có số liệu tự tính lại (mandatory_func): việc chạy ngầm gọi
+-- refreshLive() khi số liệu đổi.
+function Windows.setLive(widget)
+    Windows.live[widget] = true
+end
+
+function Windows.refreshLive()
+    for widget in pairs(Windows.live) do
+        if Windows.open[widget] and widget.updateItems then
+            widget:updateItems()
+        end
+    end
 end
 
 function Windows.count()
@@ -32,7 +48,7 @@ function Windows.closeAll()
     for _, widget in ipairs(widgets) do
         widget._truyenviet_closed = true
         widget.on_return_callback = nil
-        Windows.open[widget] = nil
+        Windows.untrack(widget)
         UIManager:close(widget)
     end
     return #widgets

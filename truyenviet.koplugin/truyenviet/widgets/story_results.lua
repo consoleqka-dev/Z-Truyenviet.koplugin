@@ -201,6 +201,10 @@ function StoryItem:getSourceText()
     if self.story.completed then
         progress = progress .. " · Hoàn thành"
     end
+    local new_chapters = tonumber(self.story.new_chapters)
+    if new_chapters and new_chapters > 0 then
+        progress = progress .. string.format(" · +%d chương mới", new_chapters)
+    end
     if in_library then
         progress = progress .. offlineText(self.story)
     end

@@ -235,6 +235,16 @@ assertEqual(
     "Favorite marker stays last and source_id is the fallback name"
 )
 assertEqual(
+    "Nguồn A · Chương 173 · +3 chương mới",
+    sourceText({ source_name = "Nguồn A", latest_chapter = 173, new_chapters = 3 }),
+    "New chapters follow the progress"
+)
+assertEqual(
+    "Nguồn A · Chương 173",
+    sourceText({ source_name = "Nguồn A", latest_chapter = 173, new_chapters = 0 }),
+    "No badge without new chapters"
+)
+assertEqual(
     "Nguồn A · Chương 170 · Hoàn thành",
     sourceText({ source_name = "Nguồn A", latest_chapter = 170, chapter_count = 165, completed = true }),
     "Latest chapter wins over total count"

@@ -1,3 +1,42 @@
+## 3.19.7 (BUILD-1412) - 2026-12-26
+
+### Features & Improvements
+- **ZetTruyen duyệt được danh sách**: các mục Truyện Hot, Truyện Hoàn Thành, Truyện Đang Ra và Tất Cả Thể Loại giờ mở được, có chuyển trang. Trước đây các mục này chỉ báo lỗi.
+- Menu của mỗi nguồn chỉ hiện những mục nguồn đó hỗ trợ. Nguồn không có danh sách để duyệt chỉ còn mục Tìm kiếm.
+
+### Bug Fixes
+- **Truyện Dịch không kết nối được**: nhà mạng Việt Nam đã chặn cả `truyendich.us`. Nguồn chuyển sang `truyendich.me`; truyện đã lưu trên các tên miền cũ tự mở từ tên miền mới.
+- **Thông báo chương mới bị cắt**: giờ mỗi truyện một dòng ("+2 chương · Tên truyện"), tối đa 4 truyện rồi tới "và N truyện khác".
+- **Số chương mới ở menu chính không đổi**: nếu menu chính đang mở khi kiểm tra xong, mục "Tủ truyện" tự cập nhật.
+- **Hộp báo lỗi không nói lý do**: giờ hiện nội dung lỗi, và đóng bằng cách chạm ra ngoài cũng quay về màn trước như nút "Đóng".
+- Hộp thoại của chương đã tải giờ hiện dung lượng file (cùng nguyên nhân với hộp báo lỗi).
+
+### Tests
+- `spec/zettruyen_listing_test.lua`: đọc thẻ truyện, trạng thái, phân trang và thể loại; URL của từng mục.
+- `spec/new_chapters_test.lua`, `spec/single_window_test.lua`, `spec/chapter_list_flow_test.lua`, `spec/source_domains_test.lua`: thông báo nhiều dòng, làm mới menu đang mở, menu theo khả năng của nguồn, hộp báo lỗi, tên miền `.us`.
+
+## 3.19.6 (BUILD-1411) - 2026-12-20
+
+### Features & Improvements
+- **Báo chương mới cho truyện trong Tủ truyện**: khi KOReader đang mở, plugin tự kiểm tra ngầm các truyện đã lưu (chưa hoàn thành) lúc khởi động, khi máy thức dậy, khi có mạng và mỗi 3 giờ. Có chương mới thì hiện thông báo ngắn kiểu "Tủ truyện có chương mới: Tên truyện (+2)". Việc kiểm tra không chặn màn hình, nhường cho mọi thao tác tải hay tìm của bạn và tự thử lại sau 30 phút nếu bị nhường.
+- **Đánh dấu chương mới trong Tủ truyện**: truyện có chương mới hiện "+N chương mới" và được xếp lên đầu danh sách. Mục "Tủ truyện" ở menu chính hiện số truyện có chương mới. Dấu này tự mất khi bạn mở mục lục truyện đó.
+- Tắt/bật trong Cài đặt → "Báo chương mới cho Tủ truyện" (mặc định bật). Plugin không thể báo khi KOReader đã đóng.
+
+### Bug Fixes
+- Làm mới thông tin truyện bắt buộc (`force`) trước đây vẫn có thể dùng kết quả cũ trong bộ nhớ đệm; giờ luôn tải lại từ nguồn.
+
+### Tests
+- `spec/new_chapters_test.lua`: lưu chương đã thấy, đếm chương mới, chọn truyện cần kiểm tra, gộp kết quả, nội dung thông báo, hẹn giờ và nhường khi đang tải.
+- `spec/story_results_test.lua`, `spec/search_service_test.lua`, `spec/chapter_list_flow_test.lua`: dấu "+N chương mới", `force` bỏ qua bộ nhớ đệm, mở mục lục đánh dấu đã thấy.
+
+## 3.19.5 (BUILD-1410) - 2026-11-29
+
+### Bug Fixes
+- **Truyện Dịch và ZetTruyen không kết nối được**: nhà mạng Việt Nam chặn tên miền cũ của hai nguồn này. Truyện Dịch chuyển sang `truyendich.us`, ZetTruyen chuyển sang `www.zettruyen6.com`. Truyện đã lưu trong Tủ truyện và Lịch sử đọc trên tên miền cũ tự mở từ tên miền mới, không cần thêm lại. Nếu bạn đã tự đặt tên miền cho hai nguồn này trong "Quản lý nguồn", hãy xóa hoặc đổi sang tên miền mới.
+
+### Tests
+- `spec/source_domains_test.lua`: URL truyện và chương ZetTruyen trên `zettruyen4`/`zettruyen5` và Truyện Dịch trên `.space`/`.ai` được gửi tới tên miền mới; tên miền người dùng tự đặt giữ nguyên.
+
 ## 3.19.4 (BUILD-1409) - 2026-11-29
 
 ### Bug Fixes

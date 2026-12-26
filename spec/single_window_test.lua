@@ -166,4 +166,23 @@ check(#returns == 3, "does not retry closing the book")
 check(#stack == 1 and Windows.count() == 1, "opens home even if the book stayed open")
 ReaderUI.instance = nil
 
+-- Menu nguồn chỉ hiện các mục nguồn hỗ trợ.
+local function sectionTexts(source)
+    Browser:showSourceSectionsMenu(source)
+    local texts = {}
+    for _, item in ipairs(stack[#stack].item_table) do
+        texts[#texts + 1] = item.text
+    end
+    UIManager:close(stack[#stack])
+    return table.concat(texts, "|")
+end
+local function noop() end
+local search_only = sectionTexts({ name = "A" })
+check(search_only == "⌕ Tìm Kiếm Trên A", "source without listings only offers search")
+local full = sectionTexts({ name = "A", getHot = noop, getCompleted = noop,
+    getUpdating = noop, getGenre = noop, getGenresList = noop })
+check(select(2, full:gsub("|", "")) == 4, "source with every listing offers all sections")
+check(not sectionTexts({ name = "A", getCompleted = noop }):find("Thể Loại", 1, true),
+    "source without getGenre has no genre section")
+
 print(string.format("single_window_test: %d checks passed", passed))

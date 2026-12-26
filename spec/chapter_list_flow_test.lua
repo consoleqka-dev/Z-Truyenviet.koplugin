@@ -133,6 +133,9 @@ local Storage = stub({
     isDownloaded = function() return false end,
     getHistory = function() return {} end,
     updateFavorite = function() favorite_updates = favorite_updates + 1 end,
+    -- Mỗi lần hiện mục lục và mỗi lần làm mới nền xong đều đánh dấu đã thấy.
+    markFavoriteSeen = function() favorite_updates = favorite_updates + 1 end,
+    newChapterCount = function() return 0 end,
 })
 
 local reader_calls = {}
@@ -201,6 +204,10 @@ for _, name in ipairs({
     "truyenviet/helpers",
 }) do
     package.preload[name] = function() return stub() end
+end
+
+package.preload["truyenviet/helpers"] = function()
+    return stub({ shorten = function(text) return text end })
 end
 
 local Browser = require("truyenviet/browser")
@@ -324,7 +331,8 @@ check(stale_story.author == "Tác giả mới", "chép thông tin truyện từ 
 check(raised and raised.story == stale_story and #raised.chapters == 5,
     "làm mới nền nâng chương mới nhất theo mục lục mới")
 check(cache["src|https://a.test/a|1"].data.chapters[5] ~= nil, "lưu mục lục mới")
-check(favorite_updates == 2, "cập nhật Tủ truyện sau khi làm mới nền")
+-- Ba lần mở mục lục (tải, còn mới, cũ) rồi một lần làm mới nền.
+check(favorite_updates == 4, "cập nhật Tủ truyện sau khi làm mới nền")
 check(view.switch_count == nil, "view đã đóng thì không dựng lại")
 
 -- Bấm chương sau lần nữa: thấy chương 4 vừa có.
@@ -491,6 +499,14 @@ do
     Browser:confirmContinue({ story = { source_id = "removed", url = "/x" },
         chapter = { title = "Chương 1", url = "x1" } }, nil, function() homes = homes + 1 end)
     check(#shown == shown_count + 1 and #loads == 2, "nguồn đã gỡ thì báo lỗi")
+    -- Hộp lỗi phải nói rõ lý do (ButtonDialog chỉ vẽ title), và chạm ra ngoài
+    -- cũng quay về như nút "Đóng".
+    local dialog = shown[#shown]
+    check(dialog.title:find("^Thông báo lỗi\n\n.") ~= nil, "hộp lỗi hiện lý do")
+    local homes_before = homes
+    dialog.tap_close_callback()
+    flush()
+    check(homes == homes_before + 1, "chạm ra ngoài hộp lỗi thì quay về")
     Browser.loadStoryPage = loadStoryPage
 end
 

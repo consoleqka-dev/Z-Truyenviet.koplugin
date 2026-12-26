@@ -355,7 +355,7 @@ end
 -- Source:fetchSearchMeta (nếu nguồn có). Gọi lồng an toàn trong AsyncPool.
 -- opts.registry: đối tượng có :get(source_id) (mặc định SourceRegistry),
 -- opts.limit (12), opts.deadline (8s), opts.concurrency (6).
--- opts.force: lấy lại cả truyện đã đủ meta (Tủ truyện làm mới định kỳ);
+-- opts.force: lấy lại cả truyện đã đủ meta, bỏ qua cache (Tủ truyện làm mới định kỳ);
 -- opts.on_success(story): gọi khi truyện nhận được meta hợp lệ.
 -- Giá trị hợp lệ lấy từ fetchSearchMeta được coi là chính xác hơn nên ghi đè.
 -- Trả về chính danh sách `stories` (đã sửa tại chỗ).
@@ -379,7 +379,8 @@ function SearchService:enrichMeta(stories, opts)
     local candidates = {}
     for _, story in ipairs(stories) do
         if type(story) == "table" and type(story.url) == "string" and story.url ~= "" then
-            local cached = meta_cache[story.url]
+            -- force là lấy lại thật: meta trong cache có thể đã cũ nhiều giờ.
+            local cached = not opts.force and meta_cache[story.url]
             if cached then
                 applyMeta(story, cached)
                 if opts.on_success then

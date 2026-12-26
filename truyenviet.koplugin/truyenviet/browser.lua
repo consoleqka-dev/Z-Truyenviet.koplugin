@@ -111,9 +111,7 @@ end
 local Browser = {}
 
 local function showError(message, on_close)
-    local text = "Truyện Việt\n\n"
-        .. tostring(message or "Đã xảy ra lỗi không xác định")
-    
+    local text = tostring(message or "Đã xảy ra lỗi không xác định")
     local dialog
     local buttons = {
         {
@@ -138,10 +136,14 @@ local function showError(message, on_close)
         }
     })
 
+    -- ButtonDialog chỉ hiện `title`, không có `text`. Đóng bằng cách chạm ra
+    -- ngoài hay phím Back cũng phải quay về màn trước như nút "Đóng".
     dialog = ButtonDialog:new{
-        title = "Thông báo lỗi",
-        text = text,
+        title = "Thông báo lỗi\n\n" .. Util.shorten(text, 400),
         buttons = buttons,
+        tap_close_callback = function()
+            if on_close then UIManager:nextTick(on_close) end
+        end,
     }
     UIManager:show(dialog)
 end
@@ -220,9 +222,22 @@ local function healLocalEntries()
     end
 end
 
--- Tủ truyện kèm số chương đã tải, loại mục và bìa trong cache.
+-- Tủ truyện kèm số chương đã tải, loại mục và bìa trong cache. Truyện có
+-- chương mới lên đầu, còn lại giữ thứ tự tên.
 local function loadFavorites()
-    return LocalLibrary.annotate(Storage:listFavorites(), SourceRegistry)
+    local favorites = LocalLibrary.annotate(Storage:listFavorites(), SourceRegistry)
+    for index, story in ipairs(favorites) do
+        story.new_chapters = Storage.newChapterCount(story)
+        story.list_order = index
+    end
+    table.sort(favorites, function(left, right)
+        local left_new, right_new = left.new_chapters > 0, right.new_chapters > 0
+        if left_new ~= right_new then
+            return left_new
+        end
+        return left.list_order < right.list_order
+    end)
+    return favorites
 end
 
 local function isDirectory(path)
@@ -778,7 +793,12 @@ function Browser:showRoot(reader_closed)
     table.insert(items, {
             text = "Tủ truyện",
             mandatory_func = function()
-                return tostring(#Storage:listFavorites())
+                local total = tostring(#Storage:listFavorites())
+                local fresh = Storage:countFavoritesWithNewChapters()
+                if fresh > 0 then
+                    return string.format("%d mới · %s", fresh, total)
+                end
+                return total
             end,
             callback = function()
                 closeAndRun(view, function()
@@ -1028,13 +1048,18 @@ function Browser:showRoot(reader_closed)
             end,
         })
     view = showView("Truyện Việt v" .. Version, items)
+    Windows.setLive(view)
 end
 
 function Browser:showSourceSectionsMenu(source, on_return_callback)
     local view
-    local items = {
+    -- Không phải nguồn nào cũng duyệt được danh sách: chỉ hiện mục nguồn có hàm
+    -- tương ứng (Hot và Đang Ra mượn danh sách Hoàn Thành khi thiếu).
+    local has_completed = source.getCompleted ~= nil
+    local sections = {
         {
             text = "🔥 Truyện Hot / Đề Cử",
+            available = source.getHot ~= nil or has_completed,
             callback = function()
                 closeAndRun(view, function()
                     self:browseSource(source, { section = "hot", name = "Truyện Hot / Đề Cử" }, 1, function()
@@ -1045,6 +1070,7 @@ function Browser:showSourceSectionsMenu(source, on_return_callback)
         },
         {
             text = "✅ Truyện Hoàn Thành (Full)",
+            available = has_completed,
             callback = function()
                 closeAndRun(view, function()
                     self:browseSource(source, { section = "completed", name = "Truyện đã hoàn thành" }, 1, function()
@@ -1055,6 +1081,7 @@ function Browser:showSourceSectionsMenu(source, on_return_callback)
         },
         {
             text = "🆕 Truyện Đang Ra / Cập Nhật Mới",
+            available = source.getUpdating ~= nil or has_completed,
             callback = function()
                 closeAndRun(view, function()
                     self:browseSource(source, { section = "updating", name = "Truyện mới cập nhật" }, 1, function()
@@ -1065,16 +1092,18 @@ function Browser:showSourceSectionsMenu(source, on_return_callback)
         },
         {
             text = "☷ Tất Cả Thể Loại",
+            available = source.getGenre ~= nil and (source.getGenresList ~= nil or has_completed),
             callback = function()
                 closeAndRun(view, function()
                     runOnline(function()
                         local genres, err = withLoading("Đang tải danh sách thể loại...", function()
                             if source.getGenresList then
-                                local list = source:getGenresList()
+                                local list, list_err = source:getGenresList()
                                 if list and #list > 0 then return list end
+                                if not has_completed then return nil, list_err end
                             end
-                            local res = source:getCompleted(1)
-                            return res and res.genres or {}
+                            local res, res_err = source:getCompleted(1)
+                            return res and res.genres, res_err
                         end)
                         if not genres or #genres == 0 then
                             showError(err or "Không đọc được danh sách thể loại từ nguồn này.", function()
@@ -1091,6 +1120,7 @@ function Browser:showSourceSectionsMenu(source, on_return_callback)
         },
         {
             text = "⌕ Tìm Kiếm Trên " .. source.name,
+            available = true,
             callback = function()
                 closeAndRun(view, function()
                     self:showSearchDialog(source, function()
@@ -1101,6 +1131,12 @@ function Browser:showSourceSectionsMenu(source, on_return_callback)
         },
     }
 
+    local items = {}
+    for _, section in ipairs(sections) do
+        if section.available then
+            table.insert(items, section)
+        end
+    end
     view = showView(source.name .. " · Phân loại", items, on_return_callback)
 end
 
@@ -2662,6 +2698,8 @@ function Browser:loadStoryPage(story, source, page, on_return_callback, auto_ope
         Debug.verbose(string.format("[Mục lục] %s trang %d hiện sau %.2fs (%s)",
             tostring(story.title), page, preciseNow() - started,
             tostring(page_data.refresh_state or "tải mới")))
+        -- Đã mở mục lục: chương hiện có không còn là "mới" ở Tủ truyện.
+        Storage:markFavoriteSeen(page_data.story)
         if auto_open_chapter then
             local chapter_to_open = autoOpenChapter(
                 page_data.chapters,
@@ -2742,7 +2780,6 @@ function Browser:loadStoryPage(story, source, page, on_return_callback, auto_ope
         end
         ChapterOrder.apply(page_data, source, sort_mode)
         Storage.raiseLatestChapter(page_data.story, page_data.chapters)
-        Storage:updateFavorite(page_data.story)
         present(page_data)
     end)
 end
@@ -2774,7 +2811,8 @@ function Browser:startRefresh(page_data, source, on_return_callback)
         ChapterCache.put(source.id, story.url, page, result)
         copyStory(story, result.story)
         Storage.raiseLatestChapter(story, result.chapters)
-        Storage:updateFavorite(story)
+        -- Chương mới tìm thấy hiện ngay trong mục lục đang mở.
+        Storage:markFavoriteSeen(story)
         page_data.new_count = ChapterCache.newChapterCount(page_data.chapters, result.chapters)
         page_data.chapters = result.chapters
         page_data.total_pages = tonumber(result.total_pages) or page_data.total_pages
@@ -5425,8 +5463,7 @@ function Browser:showDownloadedStoryChapters(item, on_return)
                 local ButtonDialog = require("ui/widget/buttondialog")
                 local dlg
                 dlg = ButtonDialog:new{
-                    title = chap.filename,
-                    text = "Dung lượng: " .. size_kb,
+                    title = chap.filename .. "\nDung lượng: " .. size_kb,
                     buttons = {
                         {
                             {

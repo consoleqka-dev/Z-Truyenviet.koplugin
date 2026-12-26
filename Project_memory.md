@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.4` (`BUILD-1409`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.7` (`BUILD-1412`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -102,7 +102,7 @@ flowchart TD
 | `truyenfull` | Truyện Full | `https://truyenfull.io` | Text | HTML Regex | Nguồn phổ biến, hỗ trợ pagination regex |
 | `truyenqq` | Truyện QQ | `https://truyenqqto.com` | Comic | HTML Regex | Truyện tranh, cào danh sách ảnh chương |
 | `dualeo` | Dưa Leo Truyện | `https://dualeotruyen5.com` | Comic | HTML Regex | Truyện tranh |
-| `truyendich` | Truyện Dịch | `https://truyendich.space` | Text | JSON API + HTML | Tìm kiếm qua `/api/novels/search` (HTML render phía client); `.ai`/`.fit` bị chặn TLS từ VN nên dùng `.space`, URL cũ tự đổi |
+| `truyendich` | Truyện Dịch | `https://truyendich.me` | Text | JSON API + HTML | Tìm kiếm qua `/api/novels/search` (HTML render phía client); `.ai`/`.fit`/`.space`/`.us` bị nhà mạng VN chặn nên dùng `.us`, URL cũ tự đổi |
 | `cbunu` | Cbunu | `https://cucbongunu.com` | Text | HTML + Session | Cần quản lý Set-Cookie trang chủ |
 | `haccbl` | Hắc Cbl | `https://haccbl.top` | Text | HTML + AES/PBKDF2 | Giải mã nội dung chương mã hóa JS |
 | `giatocvuongtai` | Gia Tộc Vương Tài | `https://giatocvuongtai.com` | Text | JSON/HTML | Parse JSON metadata |
@@ -342,6 +342,26 @@ flowchart TD
 - `SearchService:search` chỉ thử lại tuần tự khi có đúng một nguồn lỗi TLS, nên MangaDex không bao giờ được thử lại và người dùng thấy "không có kết quả từ MangaDex".
 - Sửa: thử lại tuần tự tối đa `tls_retry_limit = 3` nguồn lỗi TLS theo thứ tự nguồn, trước mỗi lần thử kiểm tra hạn giờ `search_deadline`.
 - Bài học: khi thêm nguồn có nhiều instance dùng chung một máy chủ (như vi/en), mọi logic "chỉ khi một nguồn lỗi" đều sẽ bị né. Kiểm tra trên máy thật bằng tìm trên tất cả nguồn, không chỉ tìm trong nguồn.
+
+### 4.45. Đổi tên miền Truyện Dịch và ZetTruyen bị nhà mạng chặn (BUILD-1410)
+- Ngày 29/11 cả hai nguồn không kết nối được. Kiểm tra từ VN: TCP tới IP Cloudflare vẫn nối, nhưng TLS ClientHello (và HTTP thường) có tên miền `truyendich.space` hay `www.zettruyen4.com` bị treo tới hết hạn giờ; cùng IP đó với SNI khác thì chạy. Đây là nhà mạng chặn theo SNI/Host, không phải lỗi plugin hay lỗi TLS chập chờn ở mục 4.44.
+- Sửa: Truyện Dịch sang `https://truyendich.us` (`www.truyendich.us` không phân giải được), thêm `.space` vào danh sách tên miền cũ tự đổi. ZetTruyen sang `https://www.zettruyen6.com`; URL đã lưu trên mọi tên miền `zettruyenN.com` cũ được gửi tới `base_url` hiện tại (các tên miền là cùng ứng dụng, cùng slug và API `/api/comics/<slug>/chapters`), tên miền khác người dùng tự đặt giữ nguyên. Spec: `spec/source_domains_test.lua`.
+- Loại bỏ: `truyendich.vn`/`.cc`/`.pro` và `www.zettruyen.net` là trang khác hoặc trả 404.
+- Bài học: nguồn "không kết nối được" mà TCP vẫn nối thì thử `curl -v --resolve <tên miền>:443:<IP>` và so với SNI khác trên cùng IP để phân biệt bị chặn SNI. Tên miền mới thường có trong ghi chú phát hành của ứng dụng đọc truyện khác hoặc trang của chính nguồn. Người dùng đã tự đặt tên miền trong "Quản lý nguồn" thì tên miền đó vẫn được ưu tiên hơn mặc định mới.
+
+### 4.46. Báo chương mới cho Tủ truyện (BUILD-1411)
+- Yêu cầu: báo người dùng khi truyện trong Tủ truyện có chương mới. KOReader không có dịch vụ chạy nền khi đã đóng, nên chỉ kiểm tra được khi KOReader đang mở.
+- Lưu "đã thấy" ở `Storage` (`keepSeen`): bản ghi Tủ truyện có thêm `seen_latest`/`seen_count`. Chỉ mở mục lục (`markFavoriteSeen`) mới cập nhật đã thấy; `mergeFavorites` (kiểm tra ngầm) giữ đã thấy cũ. Bản ghi từ phiên bản trước lấy giá trị hiện tại làm mốc, nên lần đầu nâng cấp không báo nhầm. Đã thấy bị hạ xuống khi nguồn đánh số lại. `Storage.newChapterCount` ưu tiên số chương mới nhất, sau đó mới tới số lượng chương.
+- `new_chapter_checker.lua`: hẹn giờ một bộ (bắt đầu sau 20s, mỗi 3h, thử lại 30 phút), chạy `enrichMeta` với `force` trong `BackgroundFetch` (khóa `new-chapters`), tối đa 30 truyện cũ nhất theo `meta_time`, bỏ truyện hoàn thành. Kết quả gộp ở tiến trình cha bằng cách đọc lại Tủ truyện (người dùng có thể đã đổi trong lúc chờ), số chương mới nhất không bao giờ giảm. Gọi lại khi `onResume`/`onNetworkConnected`, hủy khi `onExit`.
+- `enrichMeta` với `force` trước đây vẫn đọc `meta_cache`; giờ bỏ qua bộ nhớ đệm, nếu không kết quả cũ có thể hạ số chương rồi báo lặp lại.
+- Bài học: tác vụ nền tự động phải nhường cho thao tác của người dùng: không bao giờ hủy `BackgroundFetch` hay `DownloadJob` đang chạy, tự kiểm tra `busyReason` rồi hẹn lại; ngược lại tác vụ của người dùng (khóa khác) sẽ hủy nó. Spec stub của `Storage` phải có đủ hàm mới (`markFavoriteSeen`, `newChapterCount`), không thì sort trong `loadFavorites` so sánh với nil.
+
+### 4.47. Sửa các lỗi thấy khi kiểm tra trên Boox (BUILD-1412)
+- `truyendich.us` bị nhà mạng chặn ngày 26/12. Trong khoảng 40 TLD đã thử chỉ `.me` và `.store` là cùng ứng dụng; chọn `.me` vì canonical của trang trỏ về đó. `.store` là dự phòng.
+- ZetTruyen: `getHot`/`getUpdating` dùng `/tim-kiem-nang-cao?sort=bookmark|latest`, `getCompleted` dùng `?status=Hoàn thành`, thể loại dùng `/the-loai/<slug>` (lọc `genres[]` trên trang tìm kiếm trả 500). Trang chỉ có liên kết trước/sau nên `total_pages` là số trang lớn nhất được liên kết, tăng dần khi lật.
+- `showSourceSectionsMenu` lọc mục theo hàm nguồn có (`getHot`, `getCompleted`, `getUpdating`, `getGenre`, `getGenresList`).
+- `Windows.setLive`/`refreshLive`: cửa sổ đang mở có số liệu thay đổi ngầm thì đăng ký để được `updateItems()`. Bảng tham chiếu yếu, bỏ đăng ký khi đóng.
+- Bài học về widget KOReader: `ButtonDialog` chỉ vẽ `title` (bỏ qua `text`), và đóng bằng chạm ra ngoài/Back chỉ gọi `tap_close_callback`. `Notification` chỉ vẽ một dòng, dài thì cắt, nhưng nhiều `Notification` tự xếp chồng xuống dưới; không dùng `InfoMessage` cho thông báo ngầm vì nó nuốt cú chạm.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 
