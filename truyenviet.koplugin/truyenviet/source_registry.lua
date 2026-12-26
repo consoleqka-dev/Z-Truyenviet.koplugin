@@ -30,6 +30,7 @@ local BUILTIN_SOURCES = {
     require("truyenviet/sources/mangafreak"),
     require("truyenviet/sources/mangadex"),
     require("truyenviet/sources/mangadex_en"),
+    require("truyenviet/sources/truyenmoe"),
 }
 
 local SOURCES = {}
