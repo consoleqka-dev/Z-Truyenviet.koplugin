@@ -1132,6 +1132,13 @@ function Storage:listDownloadedStories()
     return result
 end
 
+-- Đuôi file chương đã tải. Chỉ file chữ mới gộp được thành EPUB/HTML.
+local TEXT_CHAPTER_EXTENSIONS = { html = true, htm = true, txt = true }
+local BOOK_CHAPTER_EXTENSIONS = {
+    azw3 = true, cbr = true, cbz = true, djvu = true,
+    epub = true, fb2 = true, mobi = true, pdf = true,
+}
+
 function Storage:listDownloadedChapters(source, story)
     local dir = self:getStoryDir(source, story)
     local chapters = {}
@@ -1141,9 +1148,10 @@ function Storage:listDownloadedChapters(source, story)
         for file in lfs.dir(dir) do
             if file ~= "." and file ~= ".." and not file:find("%.part$") then
                 local lower_f = file:lower()
+                local extension = lower_f:match("%.([^%.]+)$") or ""
+                local is_text = TEXT_CHAPTER_EXTENSIONS[extension] == true
                 if any_file
-                    or ((lower_f:find("%.html$") or lower_f:find("%.htm$") or lower_f:find("%.txt$"))
-                        and not lower_f:find("^cover%.")) then
+                    or ((is_text or BOOK_CHAPTER_EXTENSIONS[extension]) and not lower_f:find("^cover%.")) then
                     local fp = ffiutil.joinPath(dir, file)
                     local attr = lfs.attributes(fp)
                     if attr and attr.mode == "file" then
@@ -1151,6 +1159,7 @@ function Storage:listDownloadedChapters(source, story)
                             filename = file,
                             path = fp,
                             size = attr.size,
+                            is_text = is_text,
                         })
                     end
                 end
@@ -1184,9 +1193,14 @@ function Storage:mergeChapters(source, story, options)
 
     local ok, res, err_msg, chapters = pcall(function()
         local dir = self:getStoryDir(source, story)
-        local chapters = self:listDownloadedChapters(source, story)
+        local chapters = {}
+        for _, chapter in ipairs(self:listDownloadedChapters(source, story)) do
+            if chapter.is_text then
+                chapters[#chapters + 1] = chapter
+            end
+        end
         if #chapters == 0 then
-            return nil, "Không có chương nào để gộp"
+            return nil, "Không có chương chữ nào để gộp (file CBZ/PDF không gộp được)"
         end
 
         local raw_name = options.output_filename

@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.9` (`BUILD-1414`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.10` (`BUILD-1415`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -377,6 +377,12 @@ flowchart TD
 - Bài học: LuaSocket đẩy cả nội dung trang lỗi vào sink, sink không biết mã trạng thái. Tải tiếp mà máy chủ trả lỗi thì phải cắt file về cỡ cũ (ffi `truncate`), nếu không rác nằm giữa file và kiểm tra cỡ không phát hiện được.
 - `DownloadJob` có thêm `unit` (vd. "MB") để tải một file dùng chung thanh tiến độ với tải chương.
 - File Drive nằm ở `drive_manga/<bộ>/` nên "Quản lý File Đã Tải" cũng thấy. `listDownloadedChapters` chỉ nhận html/txt, phải nhận mọi đuôi cho `drive_manga` và ẩn mục gộp file. Bài học: thêm thư mục mới vào gốc dữ liệu thì kiểm tra các màn đang quét cả gốc đó.
+
+### 4.50. Xem chương đã tải không thấy CBZ (BUILD-1415)
+- `listDownloadedChapters` chỉ nhận html/txt nên mọi truyện tranh đã tải báo "Không còn file chương nào". Sửa: nhận thêm đuôi sách và truyện tranh.
+- `mergeChapters` dùng chung danh sách này, phải lọc `is_text`: nối file nhị phân vào EPUB sẽ ra file hỏng.
+- Mở chương từ màn này phải `Windows.closeAll()` trước `Reader:show`, nếu không danh sách nằm dưới reader.
+- Bài học: nới bộ lọc của một hàm thì tìm hết nơi gọi nó trước.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

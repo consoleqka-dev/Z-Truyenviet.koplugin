@@ -5512,6 +5512,8 @@ function Browser:showDownloadedStoryChapters(item, on_return)
                                         require("truyenviet/drive_browser").openFile(self, current_chap.path)
                                         return
                                     end
+                                    -- Danh sách còn nằm dưới reader thì Exit không thoát được KOReader.
+                                    Windows.closeAll()
                                     Reader:show(current_chap.path, function()
                                         self:showDownloadedStoryChapters(item, on_return)
                                     end)

@@ -196,7 +196,8 @@ assertEqual(nil, Storage:getCustomBaseUrl("truyenqq"), "Ignores invalid custom U
 settings.data.history = { "broken", { story = {}, chapter = {} } }
 assertEqual(0, #Storage:getHistory(), "Ignores invalid history records")
 
--- File kho Drive là pdf/cbz/zip nên danh sách file đã tải phải nhận mọi đuôi.
+-- Chương truyện tranh là cbz, file kho Drive có thể là zip: danh sách file đã
+-- tải phải thấy chúng, còn gộp file chỉ lấy chương chữ.
 require("truyenviet/helpers").naturalCompare = function(a, b)
     return a < b
 end
@@ -208,15 +209,21 @@ lfs.attributes = function(path, what)
     end
     return { mode = mode, size = 1 }
 end
+local chapter_dir = { ".", "..", "v1.pdf", "v2.cbz", "v3.pdf.part", "c.html", "x.zip", "cover.jpg" }
 lfs.dir = function()
-    local names = { ".", "..", "v1.pdf", "v2.cbz", "v3.pdf.part", "c.html" }
+    local names = chapter_dir
     local index = 0
     return function()
         index = index + 1
         return names[index]
     end
 end
-assertEqual(3, #Storage:listDownloadedChapters({ id = "drive_manga" }, story), "Drive lists every finished file")
-assertEqual(1, #Storage:listDownloadedChapters({ id = "truyenfull" }, story), "Other sources list text chapters only")
+assertEqual(5, #Storage:listDownloadedChapters({ id = "drive_manga" }, story), "Drive lists every finished file")
+assertEqual(3, #Storage:listDownloadedChapters({ id = "zettruyen" }, story), "Comic and book chapters are listed")
+
+chapter_dir = { ".", "..", "v1.pdf", "v2.cbz" }
+local merged, merge_error = Storage:mergeChapters({ id = "zettruyen" }, story, {})
+assertEqual(nil, merged, "Comic archives are not merged into EPUB")
+assertEqual(true, merge_error:find("không gộp được", 1, true) ~= nil, "Explains why nothing was merged")
 
 print(string.format("Storage tests passed: %d assertions", tests_run))

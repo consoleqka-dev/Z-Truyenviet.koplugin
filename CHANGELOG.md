@@ -1,3 +1,9 @@
+## 3.19.10 (BUILD-1415) - 2026-12-26
+
+### Bug Fixes
+- "Quản lý File Đã Tải" → "Xem & Xóa từng chương lẻ" hiện được chương truyện tranh (**CBZ**) và file sách (PDF, EPUB...). Trước đây chỉ thấy file chữ nên truyện tranh báo "Không còn file chương nào".
+- Gộp file vẫn chỉ dùng chương chữ; truyện toàn CBZ/PDF báo rõ là không gộp được.
+
 ## 3.19.9 (BUILD-1414) - 2026-12-26
 
 ### Features & Improvements
