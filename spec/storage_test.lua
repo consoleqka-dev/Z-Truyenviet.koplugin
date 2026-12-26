@@ -196,4 +196,27 @@ assertEqual(nil, Storage:getCustomBaseUrl("truyenqq"), "Ignores invalid custom U
 settings.data.history = { "broken", { story = {}, chapter = {} } }
 assertEqual(0, #Storage:getHistory(), "Ignores invalid history records")
 
+-- File kho Drive là pdf/cbz/zip nên danh sách file đã tải phải nhận mọi đuôi.
+require("truyenviet/helpers").naturalCompare = function(a, b)
+    return a < b
+end
+local lfs = require("libs/libkoreader-lfs")
+lfs.attributes = function(path, what)
+    local mode = path:match("%.%w+$") and "file" or "directory"
+    if what then
+        return mode
+    end
+    return { mode = mode, size = 1 }
+end
+lfs.dir = function()
+    local names = { ".", "..", "v1.pdf", "v2.cbz", "v3.pdf.part", "c.html" }
+    local index = 0
+    return function()
+        index = index + 1
+        return names[index]
+    end
+end
+assertEqual(3, #Storage:listDownloadedChapters({ id = "drive_manga" }, story), "Drive lists every finished file")
+assertEqual(1, #Storage:listDownloadedChapters({ id = "truyenfull" }, story), "Other sources list text chapters only")
+
 print(string.format("Storage tests passed: %d assertions", tests_run))

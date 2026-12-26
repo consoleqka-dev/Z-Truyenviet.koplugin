@@ -956,6 +956,17 @@ function Storage:isEbookDownloaded(source, book, filename)
     return lfs.attributes(path, "mode") == "file", path
 end
 
+-- Địa chỉ máy chủ Kho truyện Drive do người dùng nhập ("" = chưa đặt).
+function Storage:getDriveServer()
+    self:initialize()
+    return self.settings:readSetting("drive_library_url") or ""
+end
+
+function Storage:setDriveServer(url)
+    self:initialize()
+    return persistSetting(self, "drive_library_url", tostring(url or ""))
+end
+
 function Storage:getGDriveDir()
     self:initialize()
     local path = ffiutil.joinPath(self.root_dir, "gdrive")
@@ -1124,11 +1135,15 @@ end
 function Storage:listDownloadedChapters(source, story)
     local dir = self:getStoryDir(source, story)
     local chapters = {}
+    -- Kho Drive lưu nguyên file gốc (pdf, cbz, zip...), không phải chương html.
+    local any_file = source.id == "drive_manga"
     if lfs.attributes(dir, "mode") == "directory" then
         for file in lfs.dir(dir) do
             if file ~= "." and file ~= ".." and not file:find("%.part$") then
                 local lower_f = file:lower()
-                if (lower_f:find("%.html$") or lower_f:find("%.htm$") or lower_f:find("%.txt$")) and not lower_f:find("^cover%.") then
+                if any_file
+                    or ((lower_f:find("%.html$") or lower_f:find("%.htm$") or lower_f:find("%.txt$"))
+                        and not lower_f:find("^cover%.")) then
                     local fp = ffiutil.joinPath(dir, file)
                     local attr = lfs.attributes(fp)
                     if attr and attr.mode == "file" then

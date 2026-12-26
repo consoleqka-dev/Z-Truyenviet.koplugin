@@ -195,7 +195,8 @@ function DownloadJob.isRunning()
     return active ~= nil
 end
 
--- { key, title, done, total, downloaded, failed } hoặc nil khi không có việc.
+-- { key, title, unit, done, total, downloaded, failed } hoặc nil khi không có việc.
+-- unit là đơn vị của done/total (vd. "MB" khi tải một file lớn); nil là chương.
 function DownloadJob.status()
     if not active then
         return nil
@@ -203,6 +204,7 @@ function DownloadJob.status()
     return {
         key = active.key,
         title = active.title,
+        unit = active.unit,
         done = active.progress.done,
         total = active.progress.total,
         downloaded = active.progress.downloaded,
@@ -214,7 +216,8 @@ function DownloadJob.progressText()
     if not active then
         return nil
     end
-    return string.format("⤓ %d/%d", active.progress.done, active.progress.total)
+    local unit = active.unit and (" " .. active.unit) or ""
+    return string.format("⤓ %d/%d%s", active.progress.done, active.progress.total, unit)
 end
 
 -- callback(status) khi tiến độ đổi; callback(nil) khi việc kết thúc.
@@ -277,6 +280,7 @@ function DownloadJob.start(opts)
     local job = {
         key = opts.key,
         title = opts.title,
+        unit = opts.unit,
         pid = pid,
         fd = fd,
         progress_path = progress_path,
@@ -288,7 +292,7 @@ function DownloadJob.start(opts)
     }
     active = job
     job.holds_screen = holdScreenOn()
-    Debug.write(string.format("[Tải nền] Bắt đầu %s (%d chương), pid=%s", tostring(job.key), job.progress.total, tostring(pid)))
+    Debug.write(string.format("[Tải nền] Bắt đầu %s (%d %s), pid=%s", tostring(job.key), job.progress.total, job.unit or "chương", tostring(pid)))
 
     job.poll = function()
         if job.finished then

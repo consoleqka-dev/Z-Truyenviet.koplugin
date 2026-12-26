@@ -1,3 +1,15 @@
+## 3.19.9 (BUILD-1414) - 2026-12-26
+
+### Features & Improvements
+- **Kho truyện Drive** (mục mới ở menu chính): tìm truyện trong kho Google Drive riêng qua máy chủ WebDAV chỉ đọc của bạn, gõ không cần dấu. Danh mục được lưu trên máy nên tìm được cả khi tắt Wi-Fi.
+- Mở một bộ để xem các tập, chạm để tải rồi đọc ngay. Tải chạy nền, hiện số MB đã tải; mất mạng hay bấm hủy thì lần sau **tải tiếp từ chỗ dở**. Nhấn giữ một tập để xóa bản đã tải.
+- Địa chỉ máy chủ lấy từ mục WebDAV tên `TruyenDrive` trong Cloud storage của KOReader, hoặc nhập trong "⚙ Địa chỉ máy chủ". Địa chỉ không nằm trong mã plugin.
+- File đã tải hiện trong "Quản lý File Đã Tải" với nhãn `[Drive]`, mở đọc hoặc xóa được từng file.
+
+### Tests
+- `spec/drive_library_test.lua`: danh mục, tìm kiếm, đường dẫn trên máy, tải mới và tải tiếp.
+- `spec/download_job_test.lua`: tiến độ tải nền theo MB.
+
 ## 3.19.8 (BUILD-1413) - 2026-12-26
 
 ### Features & Improvements

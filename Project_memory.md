@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.8` (`BUILD-1413`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.9` (`BUILD-1414`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -369,6 +369,14 @@ flowchart TD
 - Ảnh chương được trang chủ động khoá (trình đọc IMGX trên canvas, token ký). Quyết định: không vượt; `getChapter` chỉ trả thông báo và đường dẫn.
 - Trang plugin không đọc được thì đưa người dùng ra trình duyệt: `truyenviet/external_link.lua` dựng nút từ `Device:openLink` và `Device.input.setClipboardText`, chỉ khi `canOpenLink`/`hasClipboard`. Nguồn `browse_only` hiện hộp này ngay, không hỏi mạng, không có "Báo lỗi".
 - Bài học: bản đầu viết theo dữ liệu tự đoán nên 9/46 test hỏng và phân trang sai; fixture phải rút từ phản hồi thật, và chạy thử module với trang thật trước khi cài lên máy. Lớp ký tự Lua như `[àa]` không khớp chữ có dấu (nhiều byte): dùng `find` thuần.
+
+### 4.49. Kho truyện Drive: tìm và tải (BUILD-1414)
+- KOReader chỉ duyệt được WebDAV (hơn 870 bộ, không tìm kiếm). Máy chủ (`rclone serve webdav --read-only`) phục vụ thêm `/index/index.json`; plugin tải về `cache/drive_index.json` và tìm ngay trên máy (`truyenviet/drive_library.lua`, `drive_browser.lua`).
+- Địa chỉ máy chủ là thông tin riêng: chỉ đọc từ cài đặt (`drive_library_url`) hoặc mục WebDAV `TruyenDrive`, không ghi vào mã, không ghi log.
+- File hàng trăm MB đến vài GB: `HttpClient` gom vào RAM nên không dùng được. `truyenviet/file_downloader.lua` ghi thẳng vào `.part`, hỏi `Range: bytes=0-0` trước khi tải tiếp, đủ byte mới đổi tên.
+- Bài học: LuaSocket đẩy cả nội dung trang lỗi vào sink, sink không biết mã trạng thái. Tải tiếp mà máy chủ trả lỗi thì phải cắt file về cỡ cũ (ffi `truncate`), nếu không rác nằm giữa file và kiểm tra cỡ không phát hiện được.
+- `DownloadJob` có thêm `unit` (vd. "MB") để tải một file dùng chung thanh tiến độ với tải chương.
+- File Drive nằm ở `drive_manga/<bộ>/` nên "Quản lý File Đã Tải" cũng thấy. `listDownloadedChapters` chỉ nhận html/txt, phải nhận mọi đuôi cho `drive_manga` và ẩn mục gộp file. Bài học: thêm thư mục mới vào gốc dữ liệu thì kiểm tra các màn đang quét cả gốc đó.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

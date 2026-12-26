@@ -1,0 +1,463 @@
+-- Màn hình Kho truyện Drive: tìm bộ truyện trong danh mục đã lưu (không cần
+-- mạng), xem các tập, tải file về máy và mở đọc.
+local ConfirmBox = require("ui/widget/confirmbox")
+local InfoMessage = require("ui/widget/infomessage")
+local InputDialog = require("ui/widget/inputdialog")
+local NetworkMgr = require("ui/network/manager")
+local Notification = require("ui/widget/notification")
+local UIManager = require("ui/uimanager")
+
+local DownloadJob = require("truyenviet/download_job")
+local DriveLibrary = require("truyenviet/drive_library")
+local FileDownloader = require("truyenviet/file_downloader")
+local Storage = require("truyenviet/storage")
+local Util = require("truyenviet/helpers")
+local Windows = require("truyenviet/windows")
+
+local MB = 1024 * 1024
+-- Chừa lại sau khi tải để máy còn chỗ ghi tiến độ đọc và cache.
+local SPARE_BYTES = 200 * MB
+
+local DriveBrowser = {}
+
+-- ui: các hàm giao diện của browser.lua { browser, showView, closeAndRun,
+-- withLoading, runOnline, isOnline, FloatingProgress }.
+local ui
+
+local function message(text, on_close)
+    UIManager:show(InfoMessage:new{
+        title = "Truyện Việt",
+        text = text,
+        dismiss_callback = on_close,
+    })
+end
+
+local function isReading()
+    return require("apps/reader/readerui").instance ~= nil
+end
+
+local function jobKey(path)
+    return "drive:" .. path
+end
+
+local function isDownloading(path)
+    local status = DownloadJob.status()
+    return status ~= nil and status.key == jobKey(path)
+end
+
+local function refreshView(view)
+    if view and view.updateItems and not view._truyenviet_closed and not view._truyenviet_hidden then
+        view:updateItems()
+    end
+end
+
+local function openFile(browser, path)
+    local extension = (path:match("%.([^%./]+)$") or ""):lower()
+    if extension == "zip" or extension == "rar" then
+        -- Trình đọc không mở được: chỉ báo đường dẫn, giữ nguyên danh sách.
+        browser:openEbookFile(path)
+        return
+    end
+    Windows.closeAll()
+    UIManager:nextTick(function()
+        browser:openEbookFile(path)
+    end)
+end
+
+-- Dùng cho màn "Quản lý File Đã Tải" của browser.lua.
+DriveBrowser.openFile = openFile
+
+-- ============ Tải file ============
+
+local function onDownloaded(view, path, name)
+    refreshView(view)
+    if isReading() then
+        UIManager:show(Notification:new{ text = "Đã tải xong: " .. name })
+        return
+    end
+    UIManager:show(ConfirmBox:new{
+        text = "Đã tải xong: " .. name .. "\nMở đọc ngay?",
+        ok_text = "Mở",
+        cancel_text = "Để sau",
+        ok_callback = function()
+            openFile(ui.browser, path)
+        end,
+    })
+end
+
+local function downloadBlocking(view, url, path, file)
+    local result, err = ui.withLoading("Đang tải " .. file.name .. "...", function()
+        return FileDownloader.download(url, path, file.size)
+    end)
+    if not result then
+        message("Lỗi tải: " .. tostring(err))
+        return
+    end
+    onDownloaded(view, path, file.name)
+end
+
+local function startDownload(view, url, path, file)
+    if not DownloadJob.isAvailable() then
+        downloadBlocking(view, url, path, file)
+        return
+    end
+    -- Làm tròn như cỡ file hiện trong danh sách.
+    local total = math.max(1, math.floor(file.size / MB + 0.5))
+    local function progressLabel(done)
+        return string.format("⤓ %s %d/%d MB", Util.shorten(file.name, 16), done, total)
+    end
+    local indicator = ui.FloatingProgress:new{ text = progressLabel(0) }
+    local function syncIndicator(status)
+        if not status or isReading() then
+            indicator:hide()
+            return
+        end
+        indicator:setText(progressLabel(status.done or 0))
+        indicator:show()
+    end
+
+    local started = DownloadJob.start{
+        key = jobKey(path),
+        title = file.name,
+        unit = "MB",
+        total = total,
+        progress_path = Storage:getDownloadProgressPath(),
+        task = function(report)
+            local reported
+            local ok, err = FileDownloader.download(url, path, file.size, function(bytes)
+                local done = math.floor(bytes / MB)
+                if done ~= reported then
+                    reported = done
+                    report({ done = done, total = total })
+                end
+            end)
+            return { ok = ok == true, err = err }
+        end,
+        on_poll = syncIndicator,
+        on_done = function(ok, result, err)
+            indicator:hide()
+            if err == "exit" then
+                return
+            end
+            if err == "cancelled" then
+                refreshView(view)
+                UIManager:show(Notification:new{ text = "Đã dừng tải, lần sau tải tiếp từ chỗ dở" })
+                return
+            end
+            if not ok or type(result) ~= "table" or not result.ok then
+                refreshView(view)
+                local reason = ok and type(result) == "table" and result.err or err
+                message("Lỗi tải " .. file.name .. ":\n" .. tostring(reason))
+                return
+            end
+            onDownloaded(view, path, file.name)
+        end,
+    }
+    if not started then
+        if not ui.browser:showDownloadJobDialog() then
+            downloadBlocking(view, url, path, file)
+        end
+        return
+    end
+    syncIndicator(DownloadJob.status())
+    refreshView(view)
+end
+
+local function confirmDownload(view, server, series, file, path)
+    if ui.browser:showDownloadJobDialog() then
+        return
+    end
+    local partial = DriveLibrary.partialSize(path)
+    local free = DriveLibrary.freeSpace()
+    local needed = math.max(0, file.size - partial) + SPARE_BYTES
+    if free and free < needed then
+        message(string.format(
+            "Không đủ chỗ trống: cần %s, máy còn %s.",
+            DriveLibrary.formatSize(needed),
+            DriveLibrary.formatSize(free)
+        ))
+        return
+    end
+    local text = file.name .. "\n\nDung lượng: " .. DriveLibrary.formatSize(file.size)
+    if partial > 0 then
+        text = text .. "\nĐã tải dở " .. DriveLibrary.formatSize(partial) .. ", sẽ tải tiếp."
+    end
+    local extension = (file.name:match("%.([^%.]+)$") or ""):lower()
+    if extension == "zip" or extension == "rar" then
+        text = text .. "\n\nLưu ý: file nén " .. extension:upper() .. " phải giải nén trước khi đọc."
+    end
+    UIManager:show(ConfirmBox:new{
+        text = text,
+        ok_text = "Tải",
+        cancel_text = "Hủy",
+        ok_callback = function()
+            NetworkMgr:runWhenOnline(function()
+                startDownload(view, DriveLibrary.fileUrl(server, series.n, file.path), path, file)
+            end)
+        end,
+    })
+end
+
+local function confirmDelete(view, file, path)
+    if isDownloading(path) then
+        ui.browser:showDownloadJobDialog()
+        return
+    end
+    local downloaded = DriveLibrary.isDownloaded(view.drive_series, file)
+    if not downloaded and DriveLibrary.partialSize(path) == 0 then
+        return
+    end
+    UIManager:show(ConfirmBox:new{
+        text = (downloaded and "Xóa file đã tải khỏi máy?\n\n" or "Xóa phần đang tải dở?\n\n") .. file.name,
+        ok_text = "Xóa",
+        cancel_text = "Hủy",
+        ok_callback = function()
+            DriveLibrary.removeLocal(path)
+            refreshView(view)
+        end,
+    })
+end
+
+-- ============ Danh sách ============
+
+local function fileStatus(series_name, file)
+    local downloaded, path = DriveLibrary.isDownloaded(series_name, file)
+    if downloaded then
+        return "✓ Đã tải"
+    end
+    if isDownloading(path) then
+        return "⤓ đang tải"
+    end
+    local partial = DriveLibrary.partialSize(path)
+    if partial > 0 then
+        return string.format("dở %d%%", math.floor(partial * 100 / math.max(1, file.size)))
+    end
+    return DriveLibrary.formatSize(file.size)
+end
+
+function DriveBrowser.showSeries(server, series)
+    local view
+    local items = {}
+    local files = DriveLibrary.listFiles(series)
+    local current_dir = ""
+    for _, file in ipairs(files) do
+        if file.dir ~= current_dir then
+            current_dir = file.dir
+            if current_dir ~= "" then
+                items[#items + 1] = { text = "▸ " .. current_dir, dim = true, select_enabled = false }
+            end
+        end
+        local entry = file
+        items[#items + 1] = {
+            text = entry.name,
+            mandatory_func = function()
+                return fileStatus(series.n, entry)
+            end,
+            callback = function()
+                local downloaded, path = DriveLibrary.isDownloaded(series.n, entry)
+                if downloaded then
+                    openFile(ui.browser, path)
+                elseif isDownloading(path) then
+                    ui.browser:showDownloadJobDialog()
+                else
+                    confirmDownload(view, server, series, entry, path)
+                end
+            end,
+            hold_callback = function()
+                confirmDelete(view, entry, DriveLibrary.localPath(series.n, entry))
+            end,
+        }
+    end
+    view = ui.showView(string.format("%s (%d file)", Util.shorten(series.n, 28), #files), items)
+    view.drive_series = series.n
+    return view
+end
+
+local function seriesItem(server, series)
+    return {
+        text = series.n,
+        mandatory = string.format("%d file", #(series.f or {})),
+        callback = function()
+            DriveBrowser.showSeries(server, series)
+        end,
+    }
+end
+
+function DriveBrowser.showSearchDialog(server, index, query)
+    local dialog
+    dialog = InputDialog:new{
+        title = "Tìm trong kho truyện Drive",
+        input = query or "",
+        input_hint = "Tên truyện (không cần dấu)",
+        buttons = {
+            {
+                {
+                    text = "Đóng",
+                    id = "close",
+                    callback = function()
+                        UIManager:close(dialog)
+                    end,
+                },
+                {
+                    text = "Tìm",
+                    is_enter_default = true,
+                    callback = function()
+                        local text = dialog:getInputText()
+                        if DriveLibrary.fold(text) == "" then
+                            return
+                        end
+                        ui.closeAndRun(dialog, function()
+                            DriveBrowser.showResults(server, index, text)
+                        end)
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function DriveBrowser.showResults(server, index, query)
+    local results = DriveLibrary.search(index, query)
+    if #results == 0 then
+        message("Không có bộ nào khớp \"" .. query .. "\".", function()
+            UIManager:nextTick(function()
+                DriveBrowser.showSearchDialog(server, index, query)
+            end)
+        end)
+        return
+    end
+    local items = {}
+    for _, series in ipairs(results) do
+        items[#items + 1] = seriesItem(server, series)
+    end
+    return ui.showView(string.format("Drive: %s (%d bộ)", query, #results), items)
+end
+
+-- ============ Trang chính ============
+
+local showHome
+local updateIndex
+
+local function promptServer(on_saved, on_cancel)
+    local dialog
+    dialog = InputDialog:new{
+        title = "Địa chỉ máy chủ Kho truyện Drive",
+        input = DriveLibrary.getServer() or "",
+        input_hint = "http://địa-chỉ:cổng",
+        buttons = {
+            {
+                {
+                    text = "Hủy",
+                    id = "close",
+                    callback = function()
+                        ui.closeAndRun(dialog, on_cancel)
+                    end,
+                },
+                {
+                    text = "Lưu",
+                    is_enter_default = true,
+                    callback = function()
+                        local server = DriveLibrary.normalizeServer(dialog:getInputText())
+                        if not server then
+                            message("Địa chỉ không hợp lệ.")
+                            return
+                        end
+                        Storage:setDriveServer(server)
+                        ui.closeAndRun(dialog, function()
+                            on_saved(server)
+                        end)
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+-- Tải danh mục mới rồi mở trang chính; lỗi thì dùng danh mục cũ nếu có.
+updateIndex = function(server, on_return)
+    ui.runOnline(function()
+        local ok, err = ui.withLoading("Đang tải danh mục kho truyện...", function()
+            return DriveLibrary.refreshIndex(server)
+        end)
+        local index = DriveLibrary.loadIndex()
+        if index then
+            showHome(server, index, on_return)
+            if not ok then
+                message("Không cập nhật được danh mục, đang dùng bản đã lưu.\n\n" .. tostring(err))
+            end
+            return
+        end
+        UIManager:show(ConfirmBox:new{
+            text = "Không tải được danh mục kho truyện.\n\n" .. tostring(err),
+            ok_text = "Đổi địa chỉ",
+            cancel_text = "Đóng",
+            ok_callback = function()
+                promptServer(function(new_server)
+                    updateIndex(new_server, on_return)
+                end, on_return)
+            end,
+            cancel_callback = on_return,
+        })
+    end)
+end
+
+showHome = function(server, index, on_return)
+    local view
+    local items = {
+        {
+            text = "⌕ Tìm truyện...",
+            callback = function()
+                DriveBrowser.showSearchDialog(server, index)
+            end,
+        },
+        {
+            text = "↻ Cập nhật danh mục",
+            mandatory = tonumber(index.generated) and os.date("%d/%m %H:%M", index.generated) or nil,
+            callback = function()
+                ui.closeAndRun(view, function()
+                    updateIndex(server, on_return)
+                end)
+            end,
+        },
+        {
+            text = "⚙ Địa chỉ máy chủ",
+            callback = function()
+                promptServer(function(new_server)
+                    ui.closeAndRun(view, function()
+                        updateIndex(new_server, on_return)
+                    end)
+                end)
+            end,
+        },
+    }
+    for _, series in ipairs(index.series) do
+        items[#items + 1] = seriesItem(server, series)
+    end
+    view = ui.showView(string.format("Kho truyện Drive (%d bộ)", #index.series), items, on_return)
+    return view
+end
+
+function DriveBrowser.show(context, on_return)
+    ui = context
+    Storage:initialize()
+    local server = DriveLibrary.getServer()
+    if not server then
+        promptServer(function(new_server)
+            updateIndex(new_server, on_return)
+        end, on_return)
+        return
+    end
+    local index = DriveLibrary.loadIndex()
+    -- Có bản lưu còn mới, hoặc đang không có mạng: mở ngay, không hỏi bật Wi-Fi.
+    if index and (not DriveLibrary.isIndexStale() or not ui.isOnline()) then
+        showHome(server, index, on_return)
+        return
+    end
+    updateIndex(server, on_return)
+end
+
+return DriveBrowser

@@ -237,6 +237,12 @@ runUntil(clock + 5)
 ffiutil.writeToFD = original_write
 check(got and got.ok == false and tostring(got.err):find("không trả kết quả"), "không có dữ liệu")
 
+-- Việc tải một file lớn đo bằng MB.
+DownloadJob.start{ key = "mb", unit = "MB", total = 5, progress_path = progress_path, task = function() return {} end }
+check(DownloadJob.status().unit == "MB" and DownloadJob.progressText() == "⤓ 0/5 MB", "tiến độ kèm đơn vị")
+DownloadJob.cancel("cancelled")
+runUntil(clock + 60)
+
 -- Không fork được.
 fork_fails = true
 started, reason = DownloadJob.start{ key = "g", total = 1, progress_path = progress_path, task = function() end }

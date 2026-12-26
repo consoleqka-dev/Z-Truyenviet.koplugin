@@ -836,6 +836,16 @@ function Browser:showRoot(reader_closed)
             end,
         })
         table.insert(items, {
+            text = "☁ Kho truyện Drive (tìm & tải)",
+            callback = function()
+                closeAndRun(view, function()
+                    self:showDriveLibrary(function()
+                        self:showRoot()
+                    end)
+                end)
+            end,
+        })
+        table.insert(items, {
             text = "☁ Tải Ebook từ Google Drive",
             callback = function()
                 closeAndRun(view, function()
@@ -2940,6 +2950,18 @@ local FloatingProgress = Widget:extend{
     end,
 }
 
+function Browser:showDriveLibrary(on_return)
+    require("truyenviet/drive_browser").show({
+        browser = self,
+        showView = showView,
+        closeAndRun = closeAndRun,
+        withLoading = withLoading,
+        runOnline = runOnline,
+        isOnline = isOnline,
+        FloatingProgress = FloatingProgress,
+    }, on_return)
+end
+
 -- Chạy task_func trong coroutine của tiến trình chính (chỉ nhường UI giữa các
 -- bước). Dùng cho gom file và làm đường dự phòng khi không fork được.
 local function runInBackground(task_name, task_func, on_complete)
@@ -3001,10 +3023,11 @@ function Browser:showDownloadJobDialog()
     local dialog
     dialog = ButtonDialog:new{
         title = string.format(
-            "Đang tải nền \"%s\": %d/%d chương.\nMỗi lúc chỉ tải nền một truyện.",
+            "Đang tải nền \"%s\": %d/%d %s.\nMỗi lúc chỉ tải nền một truyện hoặc một file.",
             tostring(status.title or ""),
             status.done or 0,
-            status.total or 0
+            status.total or 0,
+            status.unit or "chương"
         ),
         buttons = {
             {
@@ -5485,6 +5508,10 @@ function Browser:showDownloadedStoryChapters(item, on_return)
                                 text = "▶ Đọc chương này",
                                 callback = function()
                                     UIManager:close(dlg)
+                                    if item.source_id == "drive_manga" then
+                                        require("truyenviet/drive_browser").openFile(self, current_chap.path)
+                                        return
+                                    end
                                     Reader:show(current_chap.path, function()
                                         self:showDownloadedStoryChapters(item, on_return)
                                     end)
@@ -5533,7 +5560,13 @@ function Browser:showDownloadedManager(on_return)
         local cur_item = item
         local size_mb = string.format("%.2f MB", (cur_item.total_bytes or 0) / (1024 * 1024))
         table.insert(items, {
-            text = string.format("[%s] %s (%d chương - %s)", cur_item.source_id, cur_item.story_slug, cur_item.chapter_count, size_mb),
+            text = string.format(
+                "[%s] %s (%d chương - %s)",
+                cur_item.source_id == "drive_manga" and "Drive" or cur_item.source_id,
+                cur_item.story_slug,
+                cur_item.chapter_count,
+                size_mb
+            ),
             callback = function()
                 local story_menu_items = {
                     {
@@ -5575,6 +5608,11 @@ function Browser:showDownloadedManager(on_return)
                         end,
                     },
                 }
+
+                -- File Drive là pdf/cbz/zip, không gộp thành EPUB/HTML được.
+                if cur_item.source_id == "drive_manga" then
+                    table.remove(story_menu_items, 1)
+                end
 
                 local story_view = ListView:new{
                     title = "Truyện: " .. cur_item.story_slug .. " (" .. cur_item.chapter_count .. " chương)",
