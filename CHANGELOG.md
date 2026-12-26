@@ -1,3 +1,8 @@
+## 3.19.13 (BUILD-1418) - 2026-12-26
+
+### Bug Fixes
+- Menu **Gộp file** và câu hỏi gộp sau khi tải xong không còn chỉ ghi EPUB/HTML: nêu rõ chương chữ thành EPUB/HTML, chương ảnh thành CBZ.
+
 ## 3.19.12 (BUILD-1417) - 2026-12-26
 
 ### Features & Improvements

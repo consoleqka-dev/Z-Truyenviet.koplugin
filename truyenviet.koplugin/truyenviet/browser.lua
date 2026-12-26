@@ -3070,7 +3070,7 @@ function Browser:onChaptersDownloaded(view, source, story, result, already_downl
     end
 
     local message = string.format(
-        "Đã hoàn tất tải %d chương mới (tổng %d chương).\n\nBạn có muốn GỘP CÁC CHƯƠNG THÀNH 1 FILE (EPUB/HTML) ngay bây giờ không?",
+        "Đã hoàn tất tải %d chương mới (tổng %d chương).\n\nBạn có muốn GỘP FILE ngay bây giờ không? (chương chữ → EPUB/HTML, chương ảnh → CBZ)",
         result.downloaded,
         total_count
     )
@@ -5639,7 +5639,7 @@ function Browser:showDownloadedManager(on_return)
             callback = function()
                 local story_menu_items = {
                     {
-                        text = "⚙ Gộp file (Tùy chọn EPUB/HTML, Bìa, Mục lục, Tên file...)",
+                        text = "⚙ Gộp file (chữ → EPUB/HTML, ảnh → CBZ)",
                         callback = function()
                             self:showMergeOptionsDialog(cur_item, function()
                                 self:showDownloadedManager(on_return)

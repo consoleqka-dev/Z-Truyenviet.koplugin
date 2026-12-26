@@ -1,1 +1,1 @@
-return "3.19.12 (BUILD-1417)"
+return "3.19.13 (BUILD-1418)"
