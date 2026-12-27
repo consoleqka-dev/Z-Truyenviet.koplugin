@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.16` (`BUILD-1421`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.17` (`BUILD-1422`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -413,6 +413,13 @@ flowchart TD
 - **Nguyên nhân:** chỉ mục Drive chỉ có tên thư mục và file, nên tình trạng bộ truyện chỉ biết được qua tên. Bản thẻ 3.19.15 lại lược chữ "Trọn Bộ", làm mất dấu hiệu duy nhất của nhiều bộ.
 - **Cách sửa:** `DriveLibrary.isComplete(name)` cho ra nhãn "Full" và mục "Bộ đã full"; dòng phụ bỏ "trọn bộ"/"full" để không lặp nhãn. Trên Drive, bộ đã tra là kết thúc được thêm "full" vào tên thư mục, trừ những bộ mà file cho thấy bản trên Drive còn thiếu.
 - **Bài học:** trước khi bỏ một cụm chữ coi là thừa, kiểm tra xem nó có đang mang thông tin không. Đổi tên thư mục trên Drive thì phải tạo lại chỉ mục ngay, vì plugin dùng tên thư mục làm đường dẫn tải.
+
+### 4.57. Bộ của Kho Drive trong Tủ truyện và bìa tạo sẵn (BUILD-1422)
+- **Nhu cầu:** giữ lại các bộ Drive đang đọc trong Tủ truyện mà không tải file, và không phải tìm bìa mỗi lần.
+- **Cách làm:** Kho Drive không phải một nguồn trong `source_registry`, nên mọi đường của Tủ truyện gọi `registry:get(source_id)` phải rẽ nhánh `drive_manga` trước (mở, giữ, tìm bìa, đếm và xóa file). Phần riêng nằm ở `truyenviet/drive_shelf.lua`. Khóa mục là mã thư mục Drive (`drive://<id>`), giữ thêm `drive_name` vì thư mục tải đặt theo tên.
+- **Bìa:** máy chủ kho tạo ảnh nhỏ và ghi tên file vào trường `c` của `index.json`; plugin chỉ tải `<máy chủ>/index/covers/<c>`. Ảnh lấy theo tên trùng khớp trên AniList/MangaDex, không có thì lấy trang đầu của tập 1 (đọc từng đoạn file, không tải cả PDF).
+- **Giới hạn đã biết:** file đã tải nằm theo tên thư mục Drive, nên đổi tên thư mục trên Drive thì bộ đó hiện như chưa tải.
+- **Bài học:** `CoverCache:download` chỉ chạy được trong luồng của `AsyncPool` (nó dùng copas); gọi thẳng từ nút bấm thì lỗi `table index is nil` và thẻ hiện "No Cover". Test giả `CoverCache` phải kiểm tra điều này, và phải thử trên máy thật.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

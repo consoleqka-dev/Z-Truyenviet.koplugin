@@ -9,6 +9,7 @@ local UIManager = require("ui/uimanager")
 
 local DownloadJob = require("truyenviet/download_job")
 local DriveLibrary = require("truyenviet/drive_library")
+local DriveShelf = require("truyenviet/drive_shelf")
 local FileDownloader = require("truyenviet/file_downloader")
 local Storage = require("truyenviet/storage")
 local Util = require("truyenviet/helpers")
@@ -218,6 +219,54 @@ local function confirmDelete(view, file, path)
     })
 end
 
+-- ============ Tủ truyện ============
+
+local function notify(text)
+    UIManager:show(Notification:new{ text = text })
+end
+
+-- Thêm hoặc bỏ một bộ khỏi Tủ truyện; không tải và không xóa file truyện.
+local function toggleShelf(server, series)
+    local favorite = DriveShelf.findFavorite(series)
+    if favorite then
+        local ok, err = Storage:removeFavorite(favorite)
+        if not ok then
+            message(tostring(err or "Không lưu được Tủ truyện."))
+            return
+        end
+        notify("Đã bỏ khỏi Tủ truyện (file đã tải vẫn còn)")
+        return
+    end
+    local story = DriveShelf.story(series)
+    local ok, err = Storage:addFavorite(story, true)
+    if not ok then
+        message(tostring(err or "Không lưu được Tủ truyện."))
+        return
+    end
+    if server and ui.isOnline() then
+        DriveShelf.fetchCover(server, story)
+    end
+    notify("Đã thêm vào Tủ truyện")
+end
+
+local function shelfLabel(series)
+    return DriveShelf.findFavorite(series) and "★ Bỏ khỏi Tủ truyện" or "☆ Thêm vào Tủ truyện"
+end
+
+local function confirmShelf(server, series)
+    local favorite = DriveShelf.findFavorite(series)
+    local title = DriveLibrary.splitName(series.n)
+    UIManager:show(ConfirmBox:new{
+        text = title .. (favorite and "\n\nBỏ khỏi Tủ truyện? File đã tải vẫn giữ trên máy."
+            or "\n\nThêm vào Tủ truyện? Chỉ lưu bộ truyện, không tải file."),
+        ok_text = favorite and "Bỏ" or "Thêm",
+        cancel_text = "Hủy",
+        ok_callback = function()
+            toggleShelf(server, series)
+        end,
+    })
+end
+
 -- ============ Danh sách ============
 
 local function fileStatus(series_name, file)
@@ -235,9 +284,16 @@ local function fileStatus(series_name, file)
     return DriveLibrary.formatSize(file.size)
 end
 
-function DriveBrowser.showSeries(server, series)
+function DriveBrowser.showSeries(server, series, on_return)
     local view
     local items = {}
+    local shelf_item = { text = shelfLabel(series) }
+    shelf_item.callback = function()
+        toggleShelf(server, series)
+        shelf_item.text = shelfLabel(series)
+        refreshView(view)
+    end
+    items[1] = shelf_item
     local files = DriveLibrary.labelFiles(DriveLibrary.listFiles(series))
     local current_dir = ""
     for _, file in ipairs(files) do
@@ -269,7 +325,7 @@ function DriveBrowser.showSeries(server, series)
         }
     end
     local title = DriveLibrary.splitName(series.n)
-    view = ui.showCardView(string.format("%s (%d file)", Util.shorten(title, 28), #files), items)
+    view = ui.showCardView(string.format("%s (%d file)", Util.shorten(title, 28), #files), items, on_return)
     view.drive_series = series.n
     return view
 end
@@ -284,7 +340,55 @@ local function seriesItem(server, series)
         callback = function()
             DriveBrowser.showSeries(server, series)
         end,
+        hold_callback = function()
+            confirmShelf(server, series)
+        end,
     }
+end
+
+-- Mở một bộ từ Tủ truyện, thẳng vào danh sách tập. shelf_view là màn Tủ
+-- truyện (đóng khi mở được bộ), on_return mở lại nó.
+function DriveBrowser.openShelfStory(context, story, shelf_view, on_return)
+    ui = context
+    Storage:initialize()
+    local server = DriveLibrary.getServer()
+    if not server then
+        message("Chưa có địa chỉ máy chủ kho truyện. Mở Kho truyện Drive để đặt.")
+        return
+    end
+    local function find()
+        local index = DriveLibrary.loadIndex()
+        return index and DriveShelf.findSeries(index, story), index
+    end
+    local function open()
+        local series, index = find()
+        if not series then
+            return false
+        end
+        DriveShelf.sync(index, { story })
+        local favorite = DriveShelf.findFavorite(series)
+        if favorite then
+            Storage:addFavorite(favorite, true)
+        end
+        ui.closeAndRun(shelf_view, function()
+            DriveBrowser.showSeries(server, series, on_return)
+        end)
+        return true
+    end
+    -- Danh mục còn mới, hoặc đang không có mạng: mở ngay, không hỏi bật Wi-Fi.
+    if find() and (not DriveLibrary.isIndexStale() or not ui.isOnline()) then
+        open()
+        return
+    end
+    ui.runOnline(function()
+        local ok, err = ui.withLoading("Đang tải danh mục kho truyện...", function()
+            return DriveLibrary.refreshIndex(server)
+        end)
+        if not open() then
+            message(ok and "Không còn thấy bộ này trong kho (có thể đã bị xóa trên Drive)."
+                or "Không tải được danh mục kho truyện.\n\n" .. tostring(err))
+        end
+    end)
 end
 
 function DriveBrowser.showSearchDialog(server, index, query)

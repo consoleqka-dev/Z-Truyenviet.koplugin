@@ -96,6 +96,8 @@ function LocalLibrary.annotate(stories, registry)
             local source = registry:get(story.source_id)
             if source then
                 story.source_name = source.name
+            elseif story.source_id == "drive_manga" then
+                story.source_name = "Kho Drive"
             end
             story.offline_count = Storage:countOfflineChapters(story)
             story.size_bytes = LocalLibrary.storySize(story)
@@ -144,7 +146,9 @@ end
 
 -- Chưa có bìa và chưa thử tìm trong 12 giờ qua (tránh tìm lại mỗi lần mở).
 function LocalLibrary.coverMissing(story, now)
-    return not story.cover_found
+    -- Bìa của Kho Drive do máy chủ kho cấp (drive_shelf), không đi tìm ở nguồn khác.
+    return story.source_id ~= "drive_manga"
+        and not story.cover_found
         and (tonumber(story.cover_time) or 0) + LocalLibrary.meta_ttl < (now or os.time())
         and CoverCache:get(story) == nil
 end
@@ -159,6 +163,13 @@ function LocalLibrary.findCovers(stories, registry, opts)
             break
         end
         table.insert(tasks, function()
+            if story.source_id == "drive_manga" then
+                local DriveShelf = require("truyenviet/drive_shelf")
+                local server = require("truyenviet/drive_library").getServer()
+                story.cover_path = DriveShelf.fetchCover(server, story)
+                table.insert(changed, story)
+                return
+            end
             local local_file = LocalLibrary.isLocal(story) and LocalLibrary.coverFile(story)
                 or (story.offline_dir and LocalLibrary.listBooks(story.offline_dir)[1])
             local found = CoverFinder:find(story, registry, {
@@ -318,7 +329,7 @@ function LocalLibrary.deleteTargets(story)
             add(base and base .. ".sdr")
         end
     else
-        add(Storage:getDownloadDir(story.source_id, story.url))
+        add(Storage:getStoryDownloadDir(story))
         add(Storage:getLinkedDir(story))
     end
     return targets
@@ -382,7 +393,7 @@ function LocalLibrary.downloadTargets(story, names)
             table.insert(paths, path)
         end
     end
-    add(trimSlash(Storage:getDownloadDir(story.source_id, story.url)))
+    add(trimSlash(Storage:getStoryDownloadDir(story)))
     local linked = Storage:getLinkedDir(story)
     if not linked then
         return paths, false

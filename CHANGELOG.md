@@ -1,3 +1,9 @@
+## 3.19.17 (BUILD-1422) - 2026-12-27
+
+### Improvements
+- **Kho truyện Drive → Tủ truyện:** thêm một bộ vào Tủ truyện bằng nút đầu danh sách tập, hoặc giữ thẻ bộ truyện. Chỉ lưu bộ, không tự tải file. Mở từ Tủ truyện vào thẳng danh sách tập; bộ có file mới được báo "+N".
+- **Bìa tạo sẵn:** các bộ trong Kho Drive lấy ảnh bìa nhỏ từ máy chủ kho, không phải tìm trên web. Bộ chưa có bìa vẫn hiện bình thường.
+
 ## 3.19.16 (BUILD-1421) - 2026-12-27
 
 ### Improvements

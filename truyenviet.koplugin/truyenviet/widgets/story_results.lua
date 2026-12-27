@@ -171,6 +171,11 @@ end
 
 -- "Đã tải X/N" của Tủ truyện (story.offline_count chỉ có ở Tủ truyện), hoặc
 -- loại truyện trên máy.
+-- Kho Drive đếm theo file (mỗi file là một tập), nguồn truyện đếm theo chương.
+local function unitName(story)
+    return story.kind == "drive" and "file" or "chương"
+end
+
 local function offlineText(story)
     if story.kind == "local" then
         local files = tonumber(story.offline_count)
@@ -197,7 +202,7 @@ local function offlineText(story)
         end
         return string.format("Đã tải %d/%s", downloaded, numberLabel(total))
     end
-    return string.format("Đã tải %d chương", downloaded)
+    return string.format("Đã tải %d %s", downloaded, unitName(story))
 end
 
 function StoryItem:getSourceText()
@@ -215,14 +220,14 @@ function StoryItem:getSourceText()
     if latest and latest > 0 then
         progress = " · Chương " .. numberLabel(latest)
     elseif chapter_count and chapter_count > 0 then
-        progress = string.format(" · %d chương", chapter_count)
+        progress = string.format(" · %d %s", chapter_count, unitName(self.story))
     end
     if self.story.completed then
         progress = progress .. " · Hoàn thành"
     end
     local new_chapters = tonumber(self.story.new_chapters)
     if new_chapters and new_chapters > 0 then
-        progress = progress .. string.format(" · +%d chương mới", new_chapters)
+        progress = progress .. string.format(" · +%d %s mới", new_chapters, unitName(self.story))
     end
     return tostring(self.story.source_name or self.story.source_id)
         .. progress .. favorite

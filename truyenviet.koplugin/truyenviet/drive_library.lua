@@ -444,11 +444,31 @@ end
 
 -- Mọi file của một bộ nằm chung một thư mục (thư mục con ghép vào tên) để
 -- "Quản lý File Đã Tải" đếm và xóa được.
-function DriveLibrary.localPath(series_name, file)
+function DriveLibrary.localDir(series_name)
     Storage:initialize()
     local root = ffiutil.joinPath(Storage:getRootDir(), DriveLibrary.source_id)
-    local dir = ffiutil.joinPath(root, safeComponent(series_name))
+    return ffiutil.joinPath(root, safeComponent(series_name))
+end
+
+function DriveLibrary.localPath(series_name, file)
+    local dir = DriveLibrary.localDir(series_name)
     return ffiutil.joinPath(dir, safeComponent((file.path:gsub("/", " - ")), file.id))
+end
+
+-- Số file đã tải xong của một bộ (bỏ file đang tải dở và thư mục tiến độ đọc).
+function DriveLibrary.countLocal(series_name)
+    local dir = DriveLibrary.localDir(series_name)
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        return 0
+    end
+    local count = 0
+    for entry in lfs.dir(dir) do
+        if not entry:match("%.part$")
+            and lfs.attributes(ffiutil.joinPath(dir, entry), "mode") == "file" then
+            count = count + 1
+        end
+    end
+    return count
 end
 
 function DriveLibrary.isDownloaded(series_name, file)

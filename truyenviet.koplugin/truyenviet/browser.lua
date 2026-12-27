@@ -727,6 +727,48 @@ function Browser:showStoryActions(story, source, refresh_callback)
     UIManager:show(dialog)
 end
 
+-- Thao tác khi giữ một bộ của Kho Drive trong Tủ truyện.
+function Browser:showDriveStoryActions(story, shelf_view, reopen, refresh_callback)
+    local dialog
+    local function button(text, callback)
+        return { {
+            text = text,
+            callback = function()
+                closeAndRun(dialog, callback)
+            end,
+        } }
+    end
+    local buttons = {
+        button("Mở danh sách tập", function()
+            require("truyenviet/drive_browser").openShelfStory(self:driveContext(), story, shelf_view, reopen)
+        end),
+    }
+    if Storage:isFavorite(story) then
+        local download_plan = downloadPlan({ story }, protectedDirs())
+        if download_plan.file_count > 0 then
+            table.insert(buttons, button(string.format("Xóa file đã tải… (%d file · %s)",
+                download_plan.file_count, download_plan.size_text), function()
+                confirmRemoveDownloads({ story }, function()
+                    refresh_callback("downloads_removed")
+                end, download_plan)
+            end))
+        end
+        table.insert(buttons, button("Tải lại ảnh bìa", function()
+            self:findStoryCovers({ story }, function()
+                refresh_callback("cover_changed")
+            end)
+        end))
+    end
+    table.insert(buttons, button(Storage:isFavorite(story) and "Xóa khỏi tủ truyện" or "Thêm vào tủ truyện", function()
+        toggleFavorite(story, refresh_callback)
+    end))
+    dialog = ButtonDialog:new{
+        title = story.title,
+        buttons = buttons,
+    }
+    UIManager:show(dialog)
+end
+
 function Browser:showRoot(reader_closed)
     -- Chỉ một phiên Truyện Việt: đang mở sách (chương của plugin, file "Trên
     -- máy" hay sách mở từ KOReader) thì đóng sách (KOReader lưu vị trí đọc) rồi
@@ -1632,8 +1674,10 @@ function Browser:showStories(title, stories, on_return_callback, options)
             -- Mục "Trên máy" không có trong SourceRegistry; bìa trích từ file
             -- vẫn nằm trong CoverCache (vd. Lịch sử đọc).
             story.source_name = LocalLibrary.source_name
+        elseif story.source_id == "drive_manga" then
+            story.source_name = "Kho Drive"
         end
-        if source or LocalLibrary.isLocal(story) then
+        if source or LocalLibrary.isLocal(story) or story.source_id == "drive_manga" then
             story.cover_path = story.cover_path or CoverCache:get(story)
         end
     end
@@ -1680,6 +1724,12 @@ function Browser:showStories(title, stories, on_return_callback, options)
                 end)
                 return
             end
+            if story.source_id == "drive_manga" then
+                require("truyenviet/drive_browser").openShelfStory(self:driveContext(), story, view, function()
+                    reopen(story)
+                end)
+                return
+            end
             local source = SourceRegistry:get(story.source_id)
             if not source then
                 showError("Nguồn truyện không còn khả dụng.")
@@ -1716,12 +1766,7 @@ function Browser:showStories(title, stories, on_return_callback, options)
                 end)
                 return
             end
-            local source = SourceRegistry:get(story.source_id)
-            if not source then
-                showError("Nguồn truyện không còn khả dụng.")
-                return
-            end
-            self:showStoryActions(story, source, function(is_favorite)
+            local function refresh(is_favorite)
                 if is_favorite == "downloads_removed" then
                     -- Đọc lại dung lượng và số chương đã tải.
                     if options.favorites_only then
@@ -1739,10 +1784,82 @@ function Browser:showStories(title, stories, on_return_callback, options)
                 else
                     view:refreshFavorites()
                 end
-            end)
+            end
+            if story.source_id == "drive_manga" then
+                self:showDriveStoryActions(story, view, function()
+                    reopen(story)
+                end, refresh)
+                return
+            end
+            local source = SourceRegistry:get(story.source_id)
+            if not source then
+                showError("Nguồn truyện không còn khả dụng.")
+                return
+            end
+            self:showStoryActions(story, source, refresh)
         end,
     }
     UIManager:show(view)
+end
+
+-- Máy chủ kho không tới được thì một lúc sau mới thử lại, để mở Tủ truyện
+-- không phải chờ mạng mỗi lần.
+local DRIVE_RETRY_SECONDS = 10 * 60
+local drive_failed_at = 0
+
+local function refreshDriveShelf(favorites)
+    local has_drive = false
+    for _, story in ipairs(favorites) do
+        if story.source_id == "drive_manga" then
+            has_drive = true
+            break
+        end
+    end
+    if not has_drive then
+        return favorites
+    end
+    local DriveLibrary = require("truyenviet/drive_library")
+    local DriveShelf = require("truyenviet/drive_shelf")
+    local server = DriveLibrary.getServer()
+    local reachable = server and isOnline() and os.time() - drive_failed_at >= DRIVE_RETRY_SECONDS
+
+    if reachable and DriveLibrary.isIndexStale() then
+        local ok = withLoading("Đang cập nhật danh mục Kho Drive...", function()
+            return DriveLibrary.refreshIndex(server)
+        end)
+        if not ok then
+            drive_failed_at = os.time()
+            reachable = false
+        end
+    end
+    local index = DriveLibrary.loadIndex()
+    if index and DriveShelf.sync(index, favorites) > 0 then
+        favorites = loadFavorites()
+    end
+
+    local fast_mode = Storage.settings and Storage.settings:readSetting("fast_mode", false)
+    if not reachable or fast_mode then
+        return favorites
+    end
+    local missing = {}
+    for _, story in ipairs(favorites) do
+        if DriveShelf.isDrive(story) and story.cover_url and not story.cover_path then
+            table.insert(missing, story)
+        end
+    end
+    if #missing > 0 then
+        withLoading("Đang tải ảnh bìa Kho Drive...", function()
+            DriveShelf.fetchCovers(server, missing)
+        end)
+        local fetched = false
+        for _, story in ipairs(missing) do
+            fetched = fetched or story.cover_path ~= nil
+        end
+        if not fetched then
+            drive_failed_at = os.time()
+        end
+    end
+    return favorites
 end
 
 function Browser:showFavorites(on_return_callback, focus_story)
@@ -1767,6 +1884,7 @@ function Browser:showFavorites(on_return_callback, focus_story)
             end
         end
     end
+    favorites = refreshDriveShelf(favorites)
 
     self:showStories(
         "Tủ truyện",
@@ -2025,7 +2143,11 @@ function Browser:findStoryCovers(stories, on_done)
     withLoading(string.format("Đang tìm ảnh bìa cho %d truyện...", #stories), function()
         local tried = LocalLibrary.findCovers(stories, SourceRegistry)
         for _, story in ipairs(tried) do
-            if story.cover_found then
+            local ok = story.cover_found
+            if story.source_id == "drive_manga" then
+                ok = story.cover_path
+            end
+            if ok then
                 found = found + 1
             end
         end
@@ -2963,8 +3085,9 @@ local FloatingProgress = Widget:extend{
     end,
 }
 
-function Browser:showDriveLibrary(on_return)
-    require("truyenviet/drive_browser").show({
+-- Các hàm giao diện drive_browser cần.
+function Browser:driveContext()
+    return {
         browser = self,
         showView = showView,
         showCardView = showCardView,
@@ -2973,7 +3096,11 @@ function Browser:showDriveLibrary(on_return)
         runOnline = runOnline,
         isOnline = isOnline,
         FloatingProgress = FloatingProgress,
-    }, on_return)
+    }
+end
+
+function Browser:showDriveLibrary(on_return)
+    require("truyenviet/drive_browser").show(self:driveContext(), on_return)
 end
 
 -- Chạy task_func trong coroutine của tiến trình chính (chỉ nhường UI giữa các

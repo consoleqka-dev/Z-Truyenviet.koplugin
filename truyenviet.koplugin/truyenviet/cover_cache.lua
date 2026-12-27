@@ -41,7 +41,9 @@ function CoverCache:get(story)
     end
 end
 
-function CoverCache:download(story, source)
+-- override (tùy chọn): { url = địa chỉ tải thật, opts = tùy chọn request }, dùng
+-- khi cover_url chỉ là khóa cache (bìa của Kho Drive).
+function CoverCache:download(story, source, override)
     local existing = self:get(story)
     if existing then
         return existing
@@ -72,12 +74,12 @@ function CoverCache:download(story, source)
     -- URL có khoảng trắng thô là không hợp lệ. Encode khoảng trắng thành %20
     -- trước khi gửi request (chỉ encode dấu cách, giữ nguyên phần còn lại vì
     -- URL này thường đã encode sẵn các ký tự khác).
-    local request_url = story.cover_url:gsub(" ", "%%20")
+    local request_url = ((override and override.url) or story.cover_url):gsub(" ", "%%20")
 
     -- Trong pool copas: không retry nhiều và không fallback curl (io.popen
     -- chặn cả vòng lặp copas).
-    local opts = AsyncPool.inPoolThread()
-        and { timeout = 10, max_retries = 1, no_curl = true } or nil
+    local opts = override and override.opts or (AsyncPool.inPoolThread()
+        and { timeout = 10, max_retries = 1, no_curl = true } or nil)
     local content, err, response_headers = Http:requestAsync("GET", request_url, nil, headers, opts)
     if not content then
         return nil, err

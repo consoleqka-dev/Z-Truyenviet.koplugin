@@ -248,6 +248,15 @@ function Storage:getDownloadDir(source_id, url)
     )
 end
 
+-- Thư mục tải của một truyện. Bộ của Kho Drive đặt tên theo thư mục Drive chứ
+-- không theo URL.
+function Storage:getStoryDownloadDir(story)
+    if story.source_id == "drive_manga" and story.drive_name then
+        return require("truyenviet/drive_library").localDir(story.drive_name)
+    end
+    return self:getDownloadDir(story.source_id, story.url)
+end
+
 -- Thư mục trên máy (vd. /sdcard/Books/Manga/...) đã gắn vào truyện online.
 -- Story mở từ tìm kiếm/lịch sử không mang offline_dir nên tra Tủ truyện.
 function Storage:getLinkedDir(story)
@@ -391,6 +400,10 @@ end
 -- Số chương khác nhau đã có file (lẻ hoặc trong tệp trọn bộ), gộp thư mục
 -- plugin và thư mục gắn ngoài.
 function Storage:countOfflineChapters(story)
+    -- Kho Drive: mỗi file là một tập, không đếm theo số chương.
+    if story.source_id == "drive_manga" and story.drive_name then
+        return require("truyenviet/drive_library").countLocal(story.drive_name)
+    end
     local seen, count = {}, 0
     local function mark(key)
         if not seen[key] then
@@ -611,6 +624,8 @@ local function favoriteRecord(story)
         cover_found = story.cover_found,
         cover_time = story.cover_time,
         partial_md5 = story.partial_md5,
+        -- Tên thư mục trên Drive của bộ thuộc Kho Drive.
+        drive_name = story.drive_name,
     }
 end
 
@@ -619,6 +634,7 @@ end
 local KEPT_FAVORITE_FIELDS = {
     "offline_dir", "latest_chapter", "chapter_count", "completed", "meta_time",
     "cover_source_id", "cover_found", "cover_time", "details", "partial_md5",
+    "drive_name",
 }
 
 -- So sánh sâu hai giá trị thuần (bảng so theo từng khóa).
@@ -769,8 +785,7 @@ end
 
 -- Xóa tất cả file đã tải của một truyện (dùng cho xóa hết)
 local function deleteStoryDownloads(self, story_record)
-    local source_dir = ffiutil.joinPath(self.root_dir, story_record.source_id)
-    local story_dir = ffiutil.joinPath(source_dir, Util.urlLeaf(story_record.url, "story"))
+    local story_dir = self:getStoryDownloadDir(story_record)
     if lfs.attributes(story_dir, "mode") ~= "directory" then return end
     local function rmdir(dir)
         for file in lfs.dir(dir) do
