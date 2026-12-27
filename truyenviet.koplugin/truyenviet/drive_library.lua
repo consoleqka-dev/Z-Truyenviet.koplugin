@@ -282,20 +282,48 @@ local function tidy(text)
     return (text:gsub("%s+", " "):gsub("^[%s,%-]+", ""):gsub("[%s,%-]+$", ""))
 end
 
--- "Trọn Bộ 129 Chương Tiếng Việt" -> "129 chương".
+-- "Full HD", "full màu" nói về bản scan, không phải bộ đã đủ.
+local QUALITY_AFTER_FULL = { "^%s*[Hh][Dd]", "^%s*[Mm]àu", "^%s*[Cc]olor" }
+
+local function stripFull(text)
+    return (text:gsub("%f[%a][Ff][Uu][Ll][Ll]%f[%A]()", function(after)
+        for _, pattern in ipairs(QUALITY_AFTER_FULL) do
+            if text:find(pattern, after) then
+                return nil
+            end
+        end
+        return ""
+    end))
+end
+
+-- "Trọn Bộ 129 Chương Tiếng Việt" -> "129 chương". Chữ "trọn bộ", "full" được
+-- bỏ vì thẻ đã có nhãn Full riêng.
 local function cleanNote(text)
-    local complete = false
     text = text:gsub("%s+%-%s+", ", "):gsub("[Tt]iếng [Vv]iệt", "")
     for _, phrase in ipairs({ "[Tt]rọn [Bb]ộ", "TRỌN BỘ" }) do
-        local count
-        text, count = text:gsub(phrase, "")
-        complete = complete or count > 0
+        text = text:gsub(phrase, "")
     end
-    text = tidy(text):gsub("(%d) Chương", "%1 chương"):gsub("(%d) Tập", "%1 tập")
-    if text == "" and complete then
-        return "trọn bộ"
+    return (tidy(stripFull(text)):gsub("(%d) Chương", "%1 chương"):gsub("(%d) Tập", "%1 tập"))
+end
+
+-- Bộ đã đủ theo tên thư mục. "full", "end", "hoàn thành" chỉ tính khi nằm trong
+-- ngoặc, để tên truyện như "Full Metal Alchemist" không bị nhận nhầm.
+function DriveLibrary.isComplete(name)
+    local lower = name:lower():gsub("Đ", "đ")
+    if lower:find("đang ra", 1, true) or lower:find("tạm ngưng", 1, true) then
+        return false
     end
-    return text
+    if name:find("[Tt]rọn [Bb]ộ") or name:find("TRỌN BỘ", 1, true) then
+        return true
+    end
+    for group in name:gmatch("[%(%[]([^%(%)%[%]]*)[%)%]]") do
+        if stripFull(group) ~= group
+            or group:lower():find("%f[%a]end%f[%A]")
+            or group:find("[Hh]oàn [Tt]hành") then
+            return true
+        end
+    end
+    return false
 end
 
 -- Trả tên chính và dòng phụ (nil nếu không có gì thêm).

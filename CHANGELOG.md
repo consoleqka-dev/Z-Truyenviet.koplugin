@@ -1,3 +1,8 @@
+## 3.19.16 (BUILD-1421) - 2026-12-27
+
+### Improvements
+- **Kho truyện Drive:** bộ đã đủ có nhãn **Full** ở góc phải thẻ, và trang chính có mục **Bộ đã full** để xem riêng. Plugin nhận ra qua tên thư mục: "Trọn Bộ", hoặc "full", "end", "hoàn thành" trong ngoặc. Bộ ghi "đang ra" hay "tạm ngưng" không được tính.
+
 ## 3.19.15 (BUILD-1420) - 2026-12-27
 
 ### Improvements

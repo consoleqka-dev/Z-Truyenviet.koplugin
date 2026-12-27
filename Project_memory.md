@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.15` (`BUILD-1420`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.16` (`BUILD-1421`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -408,6 +408,11 @@ flowchart TD
 - **Vấn đề:** tên thư mục trên Drive dạng `Tên - Tên khác - Tác giả [N chương]` (546/872 bộ dài hơn 45 ký tự) bị `Menu` cắt, mất tác giả và số chương.
 - **Cách làm:** `widgets/card_list.lua` thay `setupItemHeights` và `updateItems` của `Menu`, còn lật trang, thanh tiêu đề, vuốt và phím giữ nguyên. `DriveLibrary.splitName` tách tên và dòng phụ, `labelFiles` bỏ phần tên bộ lặp lại ở tên file. Chỉ đổi hiển thị, đường dẫn trên máy vẫn dùng tên đầy đủ.
 - **Bài học:** đặt `items_max_lines` thì `Menu` tự chia trang theo `page_items`, nên có thể làm mục cao thấp khác nhau mà không phải viết lại phần lật trang. `updateItems` phải bám theo bản KOReader đang dùng (v2026.07.1); nâng KOReader thì so lại với `menu.lua`.
+
+### 4.56. Nhãn Full trong Kho truyện Drive (BUILD-1421)
+- **Nguyên nhân:** chỉ mục Drive chỉ có tên thư mục và file, nên tình trạng bộ truyện chỉ biết được qua tên. Bản thẻ 3.19.15 lại lược chữ "Trọn Bộ", làm mất dấu hiệu duy nhất của nhiều bộ.
+- **Cách sửa:** `DriveLibrary.isComplete(name)` cho ra nhãn "Full" và mục "Bộ đã full"; dòng phụ bỏ "trọn bộ"/"full" để không lặp nhãn. Trên Drive, bộ đã tra là kết thúc được thêm "full" vào tên thư mục, trừ những bộ mà file cho thấy bản trên Drive còn thiếu.
+- **Bài học:** trước khi bỏ một cụm chữ coi là thừa, kiểm tra xem nó có đang mang thông tin không. Đổi tên thư mục trên Drive thì phải tạo lại chỉ mục ngay, vì plugin dùng tên thư mục làm đường dẫn tải.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

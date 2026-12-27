@@ -276,10 +276,11 @@ end
 
 local function seriesItem(server, series)
     local title, detail = DriveLibrary.splitName(series.n)
+    local count = string.format("%d file", #(series.f or {}))
     return {
         text = title,
         detail = detail,
-        mandatory = string.format("%d file", #(series.f or {})),
+        mandatory = DriveLibrary.isComplete(series.n) and "Full · " .. count or count,
         callback = function()
             DriveBrowser.showSeries(server, series)
         end,
@@ -336,6 +337,14 @@ function DriveBrowser.showResults(server, index, query)
         items[#items + 1] = seriesItem(server, series)
     end
     return ui.showCardView(string.format("Drive: %s (%d bộ)", query, #results), items)
+end
+
+function DriveBrowser.showComplete(server, complete)
+    local items = {}
+    for _, series in ipairs(complete) do
+        items[#items + 1] = seriesItem(server, series)
+    end
+    return ui.showCardView(string.format("Drive: đã full (%d bộ)", #complete), items)
 end
 
 -- ============ Trang chính ============
@@ -410,11 +419,24 @@ end
 
 showHome = function(server, index, on_return)
     local view
+    local complete = {}
+    for _, series in ipairs(index.series) do
+        if DriveLibrary.isComplete(series.n) then
+            complete[#complete + 1] = series
+        end
+    end
     local items = {
         {
             text = "⌕ Tìm truyện...",
             callback = function()
                 DriveBrowser.showSearchDialog(server, index)
+            end,
+        },
+        {
+            text = "✓ Bộ đã full",
+            mandatory = string.format("%d bộ", #complete),
+            callback = function()
+                DriveBrowser.showComplete(server, complete)
             end,
         },
         {

@@ -227,7 +227,24 @@ split("3x3 Eyes - Cô bé 3 mắt - Yuuzou Takada [577 chương]", "3x3 Eyes",
 split("Khiên Hiệp Sĩ - Aneko Yusagi (Trọn Bộ 129 Chương Tiếng Việt)", "Khiên Hiệp Sĩ",
     "Aneko Yusagi · 129 chương", "bỏ chữ thừa trong ngoặc")
 split("A - B [129 chương] (Trọn Bộ 129 Chương Tiếng Việt)", "A", "B · 129 chương", "không lặp ý")
-split("A (Trọn Bộ)", "A", "trọn bộ", "giữ chữ trọn bộ khi không có gì khác")
+split("A (Trọn Bộ)", "A", nil, "trọn bộ đã có nhãn Full nên không lặp lại")
+split("A - B [56 chương - full]", "A", "B · 56 chương", "bỏ chữ full khỏi dòng phụ")
+split("A - B [full]", "A", "B", "chỉ có nhãn full")
+split("A (B - Trọn Bộ 12 Tập Tiếng Việt Full)", "A", "B, 12 tập", "bỏ cả Trọn Bộ lẫn Full")
+split("A (Bản FULL HD) [104 chương]", "A", "Bản FULL HD · 104 chương", "full HD là chất lượng, giữ lại")
+
+for _, name in ipairs({
+    "A [56 chương - full]", "A [full]", "A (Trọn Bộ 49 Chương)", "A - TRỌN BỘ",
+    "A (7 Tập Full)", "A [END]", "A (Đã Hoàn Thành)", "A (Bản FULL HD) [104 chương - full]",
+}) do
+    check(DriveLibrary.isComplete(name), "bộ đủ: " .. name)
+end
+for _, name in ipairs({
+    "A [56 chương]", "Full Metal Alchemist - B", "Dead End - B", "A (Bản FULL HD)", "A (full màu)",
+    "A (Trọn Bộ PDF) [465 chương - đang ra]", "A (Full) [Đang ra]", "A [tạm ngưng]", "A (Friend) B (Fullmoon)",
+}) do
+    check(not DriveLibrary.isComplete(name), "chưa chắc đủ: " .. name)
+end
 split("A (Trọn Bộ PDF) [465 chương - đang ra]", "A", "PDF · 465 chương, đang ra",
     "gạch nối trong ngoặc không tách tên")
 split("A [Trọn Bộ (P1 - P2)] - B", "A", "(P1, P2) · B", "ngoặc lồng nhau")
