@@ -8,16 +8,18 @@ local has_buffer, buffer = pcall(require, "string.buffer")
 -- Chạy một việc mạng trong tiến trình con (fork) và nhận kết quả qua pipe mà
 -- không chặn giao diện: UIManager thăm dò định kỳ. Dùng cho nguồn cần
 -- force_luasec (nhánh Copas của AsyncPool bỏ qua tùy chọn này).
--- Mỗi lúc chỉ chạy một việc; tiến trình con không được đụng UI hay settings.
+-- Mỗi làn (opts.lane) một lúc chỉ chạy một việc; các làn không hủy việc của nhau.
+-- Tiến trình con không được đụng UI hay settings.
 local BackgroundFetch = {
     timeout = 45,
     first_interval = 0.25,
     max_interval = 1,
     polls_per_step = 4,
     collect_interval = 1,
+    default_lane = "main",
 }
 
-local active
+local active = {}
 
 -- Thu dọn tiến trình con đã bị bỏ (đọc nốt pipe để nó thoát được).
 local function collectLater(pid, fd)
@@ -42,8 +44,8 @@ local function finish(job, ok, result, err)
         return
     end
     job.finished = true
-    if active == job then
-        active = nil
+    if active[job.lane] == job then
+        active[job.lane] = nil
     end
     if job.poll then
         UIManager:unschedule(job.poll)
@@ -81,13 +83,15 @@ function BackgroundFetch.isAvailable()
     return has_buffer == true and type(ffiutil.runInSubProcess) == "function"
 end
 
-function BackgroundFetch.isRunning(key)
-    return active ~= nil and (key == nil or active.key == key)
+function BackgroundFetch.isRunning(key, lane)
+    local job = active[lane or BackgroundFetch.default_lane]
+    return job ~= nil and (key == nil or job.key == key)
 end
 
-function BackgroundFetch.cancel(key)
-    if active and (key == nil or active.key == key) then
-        abort(active, "cancelled")
+function BackgroundFetch.cancel(key, lane)
+    local job = active[lane or BackgroundFetch.default_lane]
+    if job and (key == nil or job.key == key) then
+        abort(job, "cancelled")
     end
 end
 
@@ -100,12 +104,14 @@ function BackgroundFetch.run(key, task, on_done, opts)
     if not BackgroundFetch.isAvailable() then
         return false
     end
-    if active and active.key == key then
-        table.insert(active.callbacks, on_done)
+    local lane = opts.lane or BackgroundFetch.default_lane
+    local running = active[lane]
+    if running and running.key == key then
+        table.insert(running.callbacks, on_done)
         return true
     end
-    if active then
-        abort(active, "cancelled")
+    if running then
+        abort(running, "cancelled")
     end
 
     local ok_fork, pid, fd = pcall(ffiutil.runInSubProcess, function(_, child_write_fd)
@@ -125,6 +131,7 @@ function BackgroundFetch.run(key, task, on_done, opts)
 
     local job = {
         key = key,
+        lane = lane,
         pid = pid,
         fd = fd,
         callbacks = { on_done },
@@ -133,7 +140,7 @@ function BackgroundFetch.run(key, task, on_done, opts)
         interval = BackgroundFetch.first_interval,
         polls = 0,
     }
-    active = job
+    active[lane] = job
 
     job.poll = function()
         if job.finished then

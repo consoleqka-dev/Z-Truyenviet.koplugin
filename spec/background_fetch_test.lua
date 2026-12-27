@@ -157,6 +157,18 @@ runUntil(clock + 5)
 ffiutil.writeToFD = original_write
 check(got and got.ok == false and got.err == "Tiến trình nền không trả kết quả", "không có dữ liệu")
 
+-- Hai làn chạy song song, hủy làn này không đụng làn kia.
+calls = {}
+BackgroundFetch.run("h", function() return 1 end, function(ok) calls.h = ok end)
+BackgroundFetch.run("k", function() return 2 end, function(ok) calls.k = ok end, { lane = "drive" })
+check(BackgroundFetch.isRunning("h") and BackgroundFetch.isRunning("k", "drive"), "hai làn cùng chạy")
+check(not BackgroundFetch.isRunning("k"), "việc của làn khác không tính vào làn chính")
+BackgroundFetch.cancel(nil, "drive")
+runUntil(clock + 0.01)
+check(calls.k == false and calls.h == nil, "chỉ hủy việc của làn drive")
+runUntil(clock + 5)
+check(calls.h == true, "làn chính vẫn chạy xong")
+
 -- Không fork được thì trả false để người gọi chạy cách cũ.
 fork_fails = true
 check(BackgroundFetch.run("g", function() end, function() end) == false, "fork lỗi trả false")

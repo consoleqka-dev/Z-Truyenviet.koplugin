@@ -375,6 +375,10 @@ function TruyenViet:onExit()
     if DownloadJob then
         DownloadJob.cancel("exit")
     end
+    local DriveStream = package.loaded["truyenviet/drive_stream"]
+    if DriveStream then
+        DriveStream.cancel()
+    end
     local NewChapterChecker = package.loaded["truyenviet/new_chapter_checker"]
     if NewChapterChecker then
         NewChapterChecker.cancelSchedule()

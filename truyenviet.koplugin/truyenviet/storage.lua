@@ -770,6 +770,33 @@ function Storage:countFavoritesWithNewChapters()
     return count
 end
 
+-- Vị trí đọc các tập trên Kho Drive (xem drive_progress.lua). Trả về chính bảng
+-- đang giữ trong bộ nhớ: lật trang chỉ sửa bảng, saveDrivePositions mới ghi đĩa.
+function Storage:getDrivePositions()
+    self:initialize()
+    local positions = self.settings:readSetting("drive_positions", {})
+    if type(positions) ~= "table" then
+        positions = {}
+        self.settings:saveSetting("drive_positions", positions)
+    end
+    return positions
+end
+
+function Storage:saveDrivePositions()
+    return persistSetting(self, "drive_positions", self:getDrivePositions())
+end
+
+local DRIVE_SOURCE = "drive_manga"
+
+-- Người dùng tự bỏ bộ Drive khỏi Tủ truyện: lần đọc sau không hỏi thêm lại nữa.
+local function rememberShelfRemoval(self, story)
+    if story.source_id == DRIVE_SOURCE and type(story.url) == "string" then
+        local positions = self:getDrivePositions()
+        positions[story.url] = type(positions[story.url]) == "table" and positions[story.url] or {}
+        positions[story.url].asked = true
+    end
+end
+
 function Storage:removeFavorite(story)
     return self:removeFavorites({ story })
 end
@@ -779,6 +806,7 @@ function Storage:removeFavorites(stories)
     local favorites = copyTable(self:getFavorites())
     for _, story in ipairs(stories or {}) do
         favorites[story.source_id .. "|" .. story.url] = nil
+        rememberShelfRemoval(self, story)
     end
     return persistSetting(self, "favorites", favorites)
 end
@@ -805,11 +833,12 @@ end
 
 function Storage:clearAllFavorites(with_downloads)
     self:initialize()
-    if with_downloads then
-        for _, story in pairs(self:getFavorites()) do
-            if type(story) == "table" then
+    for _, story in pairs(self:getFavorites()) do
+        if type(story) == "table" then
+            if with_downloads then
                 pcall(deleteStoryDownloads, self, story)
             end
+            rememberShelfRemoval(self, story)
         end
     end
     return persistSetting(self, "favorites", {})
@@ -898,6 +927,9 @@ function Storage:removeHistory(story)
             break
         end
     end
+    if story.source_id == DRIVE_SOURCE then
+        self:getDrivePositions()[story.url] = nil
+    end
     if existing_idx then
         table.remove(history, existing_idx)
         return persistSetting(self, "history", history)
@@ -970,6 +1002,7 @@ function Storage:clearAllHistory(with_downloads)
             end
         end
     end
+    self.settings:saveSetting("drive_positions", {})
     return persistSetting(self, "history", {})
 end
 

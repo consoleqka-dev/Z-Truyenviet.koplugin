@@ -727,6 +727,17 @@ function Browser:showStoryActions(story, source, refresh_callback)
     UIManager:show(dialog)
 end
 
+local function driveSummary(story)
+    return require("truyenviet/drive_progress").summary(story.url)
+end
+
+-- Đọc tiếp một bộ của Kho Drive; không xác định được tập thì vào danh sách tập.
+function Browser:continueDriveStory(story, view, back)
+    if not require("truyenviet/drive_reader").continueStory(story, back) then
+        require("truyenviet/drive_browser").openShelfStory(self:driveContext(), story, view, back)
+    end
+end
+
 -- Thao tác khi giữ một bộ của Kho Drive trong Tủ truyện.
 function Browser:showDriveStoryActions(story, shelf_view, reopen, refresh_callback)
     local dialog
@@ -743,6 +754,12 @@ function Browser:showDriveStoryActions(story, shelf_view, reopen, refresh_callba
             require("truyenviet/drive_browser").openShelfStory(self:driveContext(), story, shelf_view, reopen)
         end),
     }
+    local summary = driveSummary(story)
+    if summary then
+        table.insert(buttons, 1, button("Đọc tiếp: " .. Util.shorten(summary, 40), function()
+            self:continueDriveStory(story, shelf_view, reopen)
+        end))
+    end
     if Storage:isFavorite(story) then
         local download_plan = downloadPlan({ story }, protectedDirs())
         if download_plan.file_count > 0 then
@@ -801,6 +818,12 @@ function Browser:showRoot(reader_closed)
         local chapter_title = latest.chapter.title
         if chapter_title == latest.story.title then
             chapter_title = nil
+        end
+        if latest.story.source_id == "drive_manga" then
+            local summary = driveSummary(latest.story) or chapter_title
+            -- Cột phải hẹp: để số trang lên trước cho khỏi bị cắt.
+            local volume, page = tostring(summary or ""):match("^(.*), (trang [%d/]+)$")
+            chapter_title = page and page .. " · " .. volume or summary
         end
         table.insert(items, {
             text = "▶ Tiếp tục: " .. latest.story.title,
@@ -891,7 +914,7 @@ function Browser:showRoot(reader_closed)
             end,
         })
         table.insert(items, {
-            text = "☁ Kho truyện Drive (tìm & tải)",
+            text = "☁ Kho truyện Drive (tìm, đọc & tải)",
             callback = function()
                 closeAndRun(view, function()
                     self:showDriveLibrary(function()
@@ -2295,6 +2318,10 @@ function Browser:openHistoryItem(item, on_return_callback)
         end
         return false
     end
+    if story.source_id == "drive_manga" then
+        self:continueDriveStory(story, nil, on_return_callback)
+        return true
+    end
     local source = SourceRegistry:get(story.source_id)
     if not source then
         return false
@@ -2332,6 +2359,21 @@ function Browser:confirmContinue(item, view, back, story)
             cancel_callback = kind == "dir" and function()
                 self:openLocalEntry(story, view, back)
             end or nil,
+        })
+        return
+    end
+    if story.source_id == "drive_manga" then
+        UIManager:show(ConfirmBox:new{
+            title = "Truyện Việt",
+            text = "Đọc tiếp: " .. (driveSummary(story) or item.chapter.title) .. "?",
+            ok_text = "Đọc tiếp",
+            cancel_text = "Danh sách tập",
+            ok_callback = function()
+                self:continueDriveStory(story, view, back)
+            end,
+            cancel_callback = function()
+                require("truyenviet/drive_browser").openShelfStory(self:driveContext(), story, view, back)
+            end,
         })
         return
     end

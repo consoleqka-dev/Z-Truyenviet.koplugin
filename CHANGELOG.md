@@ -1,3 +1,11 @@
+## 3.19.19 (BUILD-1424) - 2026-12-27
+
+### New Features
+- **Đọc thẳng từ Kho truyện Drive:** chạm một tập là đọc ngay, không phải tải cả tập. Máy chỉ lấy từng phần ngắn, tải sẵn phần sau và tự xóa phần cũ; hết tập tự sang tập kế tiếp. Áp dụng cho PDF, CBZ và ZIP; MOBI và RAR vẫn tải cả tập.
+- **Giữ một tập** để tải cả tập về máy, đọc lại từ đầu hoặc xóa file đã tải.
+- **Vị trí đọc theo cả tập** ("Tập 1, trang 47/180") có trong Lịch sử đọc, Tiếp tục và Tủ truyện, kể cả khi bộ chưa nằm trong Tủ. Đọc thẳng và bản đã tải dùng chung một vị trí.
+- Chạm đọc một bộ chưa có trong Tủ truyện thì hỏi có thêm vào Tủ không, mỗi bộ chỉ hỏi một lần.
+
 ## 3.19.18 (BUILD-1423) - 2026-12-27
 
 ### Improvements

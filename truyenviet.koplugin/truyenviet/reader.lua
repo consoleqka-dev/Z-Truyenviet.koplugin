@@ -161,6 +161,37 @@ function Reader:show(path, on_return_callback, on_next_chapter_callback, from_re
     self.active = true
 end
 
+-- Mở một tập trên Kho Drive, hoặc đổi thẳng sang phần kế tiếp khi đang đọc:
+-- KOReader tự đóng sách cũ nên không phải chờ như khi đổi chương.
+-- on_return chạy khi người dùng đóng sách.
+function Reader:openDriveBook(path, on_return)
+    self.session = self.session + 1
+    self.on_return_callback = on_return
+    self.on_next_chapter_callback = nil
+    self.on_prev_chapter_callback = nil
+    self.active = true
+    closeBookLists()
+    UIManager:broadcastEvent(Event:new("SetupShowReader"))
+    ReaderUI:showReader(path, nil, ReaderUI.instance ~= nil)
+end
+
+-- Theo dõi tập của Kho Drive (mở từ plugin, Lịch sử hay File manager của
+-- KOReader); nil với sách khác.
+local function watchDriveBook(ui)
+    local file = ui.document and ui.document.file
+    if type(file) ~= "string" or not file:find("/drive_", 1, true) then
+        return nil
+    end
+    local ok, watcher = pcall(function()
+        return require("truyenviet/drive_reader").watch(ui, file)
+    end)
+    if not ok then
+        Debug.write("Reader: failed to watch Drive book: " .. tostring(watcher))
+        return nil
+    end
+    return watcher
+end
+
 function Reader:initializeFromReaderUI(ui)
     ui.menu:registerToMainMenu(self)
 
@@ -213,15 +244,26 @@ function Reader:initializeFromReaderUI(ui)
     ui:registerPostInitCallback(function()
         local listener = WidgetContainer:new({})
         local session = self.session
+        local drive_book = watchDriveBook(ui)
         local record_progress
         if self.on_return_callback then
             record_progress = require("truyenviet/reading_progress").observe(ui)
             listener.onPosUpdate = record_progress
-            listener.onSaveSettings = record_progress
         end
-        listener.onPageUpdate = function(...)
+        listener.onSaveSettings = function(...)
             if record_progress then
                 record_progress(...)
+            end
+            if drive_book then
+                drive_book.onSave()
+            end
+        end
+        listener.onPageUpdate = function(listener_self, page, ...)
+            if record_progress then
+                record_progress(listener_self, page, ...)
+            end
+            if drive_book then
+                drive_book.onPage(page)
             end
             followBundleChapter()
         end
@@ -230,8 +272,14 @@ function Reader:initializeFromReaderUI(ui)
         local position_content
         if footer and type(footer.addAdditionalFooterContent) == "function" then
             local file = ui.document and ui.document.file
-            local ok, text = pcall(self.positionText, self, file)
-            if ok and text then
+            local ok, text
+            if not drive_book then
+                ok, text = pcall(self.positionText, self, file)
+            end
+            if drive_book then
+                position_content = drive_book.footerText
+                footer:addAdditionalFooterContent(position_content)
+            elseif ok and text then
                 position_content = function()
                     return text
                 end
@@ -271,13 +319,21 @@ function Reader:initializeFromReaderUI(ui)
         -- Exit/Restart của KOReader chỉ đóng reader rồi để KOReader tự thoát khi
         -- không còn cửa sổ nào: mở lại danh sách chương sẽ giữ KOReader sống.
         local quitting
+        local function cancelDriveFetch()
+            local DriveStream = package.loaded["truyenviet/drive_stream"]
+            if DriveStream then
+                DriveStream.cancel()
+            end
+        end
         listener.onExit = function()
             quitting = "Exit"
+            cancelDriveFetch()
             Debug.write("Reader: KOReader Exit while a chapter is open")
             DownloadJob.cancel("exit")
         end
         listener.onRestart = function()
             quitting = "Restart"
+            cancelDriveFetch()
             Debug.write("Reader: KOReader Restart while a chapter is open")
             DownloadJob.cancel("exit")
         end
@@ -293,6 +349,9 @@ function Reader:initializeFromReaderUI(ui)
             end
             -- Mở chương khác khi chương này còn mở: chương này đóng sau khi phiên
             -- mới đã bắt đầu, không được tắt phiên hay gọi callback quay về của nó.
+            if drive_book then
+                drive_book.onClose()
+            end
             if session ~= self.session then
                 Debug.write("Reader:onCloseWidget from an earlier chapter, session kept")
                 return
@@ -322,6 +381,9 @@ function Reader:initializeFromReaderUI(ui)
                 self.on_next_chapter_callback(true)
                 Debug.write("Reader:onEndOfBook called on_next_chapter_callback (from_reader=true)")
                 return true
+            end
+            if drive_book then
+                return drive_book.onEnd()
             end
         end
 

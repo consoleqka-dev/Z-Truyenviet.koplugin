@@ -1,5 +1,6 @@
 -- Màn hình Kho truyện Drive: tìm bộ truyện trong danh mục đã lưu (không cần
--- mạng), xem các tập, tải file về máy và mở đọc.
+-- mạng), xem các tập, đọc thẳng (xem drive_reader.lua) hoặc tải file về máy.
+local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
@@ -9,6 +10,8 @@ local UIManager = require("ui/uimanager")
 
 local DownloadJob = require("truyenviet/download_job")
 local DriveLibrary = require("truyenviet/drive_library")
+local DriveProgress = require("truyenviet/drive_progress")
+local DriveReader = require("truyenviet/drive_reader")
 local DriveShelf = require("truyenviet/drive_shelf")
 local FileDownloader = require("truyenviet/file_downloader")
 local Storage = require("truyenviet/storage")
@@ -75,7 +78,8 @@ DriveBrowser.openFile = openFile
 
 -- ============ Tải file ============
 
-local function onDownloaded(view, path, name)
+local function onDownloaded(view, path, file)
+    local name = file.name
     refreshView(view)
     if isReading() then
         UIManager:show(Notification:new{ text = "Đã tải xong: " .. name })
@@ -86,7 +90,9 @@ local function onDownloaded(view, path, name)
         ok_text = "Mở",
         cancel_text = "Để sau",
         ok_callback = function()
-            openFile(ui.browser, path)
+            if not DriveReader.open(view.drive_session, file) then
+                openFile(ui.browser, path)
+            end
         end,
     })
 end
@@ -99,7 +105,7 @@ local function downloadBlocking(view, url, path, file)
         message("Lỗi tải: " .. tostring(err))
         return
     end
-    onDownloaded(view, path, file.name)
+    onDownloaded(view, path, file)
 end
 
 local function startDownload(view, url, path, file)
@@ -156,7 +162,7 @@ local function startDownload(view, url, path, file)
                 message("Lỗi tải " .. file.name .. ":\n" .. tostring(reason))
                 return
             end
-            onDownloaded(view, path, file.name)
+            onDownloaded(view, path, file)
         end,
     }
     if not started then
@@ -274,23 +280,120 @@ end
 
 -- ============ Danh sách ============
 
-local function fileStatus(series_name, file)
-    local downloaded, path = DriveLibrary.isDownloaded(series_name, file)
-    if downloaded then
-        return "✓ Đã tải"
+local function fileStatus(session, file)
+    local downloaded, path = DriveLibrary.isDownloaded(session.series.n, file)
+    if not downloaded then
+        if isDownloading(path) then
+            return "⤓ đang tải"
+        end
+        local partial = DriveLibrary.partialSize(path)
+        if partial > 0 then
+            return string.format("tải dở %d%%", math.floor(partial * 100 / math.max(1, file.size)))
+        end
     end
-    if isDownloading(path) then
-        return "⤓ đang tải"
+    local entry = DriveProgress.volume(session.url, file)
+    local read = entry and (entry.done and "Đã đọc" or DriveProgress.pageText(entry))
+    -- Cột phải hẹp: đã đọc thì chỉ ghi chỗ đọc, dung lượng xem ở menu nhấn giữ.
+    if read then
+        return downloaded and "✓ " .. read or read
     end
-    local partial = DriveLibrary.partialSize(path)
-    if partial > 0 then
-        return string.format("dở %d%%", math.floor(partial * 100 / math.max(1, file.size)))
-    end
-    return DriveLibrary.formatSize(file.size)
+    return downloaded and "✓ Đã tải" or DriveLibrary.formatSize(file.size)
 end
 
-function DriveBrowser.showSeries(server, series, on_return)
+local function continueLabel(session, file)
+    local text = "▶ Đọc tiếp: " .. Util.shorten((file.label:gsub("%.%w+$", "")), 32)
+    local entry = DriveProgress.volume(session.url, file)
+    local page = entry and not entry.done and DriveProgress.pageText(entry)
+    return page and text .. ", trang " .. page or text
+end
+
+-- Mở đọc một tập. Bộ chưa có trong Tủ truyện thì hỏi thêm vào, mỗi bộ một lần;
+-- chạm ra ngoài là chưa trả lời: không mở, lần sau hỏi lại.
+local function readVolume(session, file, page)
+    if DriveShelf.findFavorite(session.series) or DriveProgress.wasAsked(session.url) then
+        DriveReader.open(session, file, page)
+        return
+    end
+    DriveReader.prefetch(session, file, page)
+    local dialog
+    local function answer(add)
+        UIManager:close(dialog)
+        if add then
+            local ok, err = Storage:addFavorite(DriveShelf.story(session.series), true)
+            if not ok then
+                message(tostring(err or "Không lưu được Tủ truyện."))
+                return
+            end
+        end
+        DriveProgress.markAsked(session.url)
+        DriveReader.open(session, file, page)
+    end
+    dialog = ButtonDialog:new{
+        title = "Thêm bộ này vào Tủ truyện?\n\n" .. DriveLibrary.splitName(session.series.n),
+        buttons = {
+            { { text = "Thêm và đọc", callback = function() answer(true) end } },
+            { { text = "Chỉ đọc", callback = function() answer(false) end } },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+-- Giữ một tập: tải cả tập, xóa file trên máy, đọc lại từ đầu.
+local function showFileActions(view, session, file)
+    local downloaded, path = DriveLibrary.isDownloaded(session.series.n, file)
+    if isDownloading(path) then
+        ui.browser:showDownloadJobDialog()
+        return
+    end
+    local dialog
+    local buttons = {}
+    local function add(text, callback)
+        buttons[#buttons + 1] = { {
+            text = text,
+            callback = function()
+                UIManager:close(dialog)
+                callback()
+            end,
+        } }
+    end
+    local partial = DriveLibrary.partialSize(path) > 0
+    if not downloaded then
+        add(partial and "Tải tiếp cả tập về máy" or "Tải cả tập về máy", function()
+            confirmDownload(view, session.server, session.series, file, path)
+        end)
+    end
+    if DriveReader.canOpen(session, file) and DriveProgress.volume(session.url, file) then
+        add("Đọc lại từ đầu", function()
+            readVolume(session, file, 1)
+        end)
+    end
+    if downloaded or partial then
+        add(downloaded and "Xóa file đã tải" or "Xóa phần tải dở", function()
+            confirmDelete(view, file, path)
+        end)
+    end
+    dialog = ButtonDialog:new{
+        title = file.label .. "\n" .. DriveLibrary.formatSize(file.size),
+        buttons = buttons,
+    }
+    UIManager:show(dialog)
+end
+
+-- Mở lại một danh sách ở đúng trang đang xem.
+local function restorePage(view, page)
+    if page and page > 1 and view.onGotoPage then
+        view:onGotoPage(page)
+    end
+    return view
+end
+
+-- on_return: chạy khi đóng danh sách này. back: mở lại màn hình đang nằm bên
+-- dưới, chỉ cần khi quay về từ sách (mở sách đóng mọi danh sách).
+function DriveBrowser.showSeries(server, series, on_return, back, page)
     local view
+    local session = DriveReader.session(server, series, function()
+        DriveBrowser.showSeries(server, series, on_return or back, nil, view.page)
+    end)
     local items = {}
     local shelf_item = { text = shelfLabel(series) }
     shelf_item.callback = function()
@@ -299,9 +402,20 @@ function DriveBrowser.showSeries(server, series, on_return)
         refreshView(view)
     end
     items[1] = shelf_item
-    local files = DriveLibrary.labelFiles(DriveLibrary.listFiles(series))
+    local continue_file = DriveReader.continueFile(session)
+    if continue_file then
+        table.insert(items, 1, {
+            text = continueLabel(session, continue_file),
+            callback = function()
+                if not DriveReader.open(session, continue_file) then
+                    confirmDownload(view, server, series, continue_file,
+                        DriveLibrary.localPath(series.n, continue_file))
+                end
+            end,
+        })
+    end
     local current_dir = ""
-    for _, file in ipairs(files) do
+    for _, file in ipairs(session.files) do
         if file.dir ~= current_dir then
             current_dir = file.dir
             if current_dir ~= "" then
@@ -312,27 +426,30 @@ function DriveBrowser.showSeries(server, series, on_return)
         items[#items + 1] = {
             text = entry.label,
             mandatory_func = function()
-                return fileStatus(series.n, entry)
+                return fileStatus(session, entry)
             end,
             callback = function()
                 local downloaded, path = DriveLibrary.isDownloaded(series.n, entry)
-                if downloaded then
-                    openFile(ui.browser, path)
-                elseif isDownloading(path) then
+                if isDownloading(path) then
                     ui.browser:showDownloadJobDialog()
+                elseif DriveReader.canOpen(session, entry) then
+                    readVolume(session, entry)
+                elseif downloaded then
+                    openFile(ui.browser, path)
                 else
                     confirmDownload(view, server, series, entry, path)
                 end
             end,
             hold_callback = function()
-                confirmDelete(view, entry, DriveLibrary.localPath(series.n, entry))
+                showFileActions(view, session, entry)
             end,
         }
     end
     local title = DriveLibrary.splitName(series.n)
-    view = ui.showCardView(string.format("%s (%d file)", Util.shorten(title, 28), #files), items, on_return)
+    view = ui.showCardView(string.format("%s (%d file)", Util.shorten(title, 28), #session.files), items, on_return)
     view.drive_series = series.n
-    return view
+    view.drive_session = session
+    return restorePage(view, page)
 end
 
 -- Tải bìa còn thiếu cho các thẻ của trang đang xem rồi vẽ lại. Không hỏi bật
@@ -367,7 +484,8 @@ local function watchCovers(server, view)
     return view
 end
 
-local function seriesItem(server, series)
+-- back: mở lại danh sách chứa thẻ này.
+local function seriesItem(server, series, back)
     local title, detail = DriveLibrary.splitName(series.n)
     local count = string.format("%d file", #(series.f or {}))
     return {
@@ -380,7 +498,7 @@ local function seriesItem(server, series)
             return DriveShelf.cachedCover(series)
         end,
         callback = function()
-            DriveBrowser.showSeries(server, series)
+            DriveBrowser.showSeries(server, series, nil, back)
         end,
         hold_callback = function()
             confirmShelf(server, series)
@@ -433,7 +551,7 @@ function DriveBrowser.openShelfStory(context, story, shelf_view, on_return)
     end)
 end
 
-function DriveBrowser.showSearchDialog(server, index, query)
+function DriveBrowser.showSearchDialog(server, index, query, back)
     local dialog
     dialog = InputDialog:new{
         title = "Tìm trong kho truyện Drive",
@@ -457,7 +575,7 @@ function DriveBrowser.showSearchDialog(server, index, query)
                             return
                         end
                         ui.closeAndRun(dialog, function()
-                            DriveBrowser.showResults(server, index, text)
+                            DriveBrowser.showResults(server, index, text, nil, back)
                         end)
                     end,
                 },
@@ -468,31 +586,39 @@ function DriveBrowser.showSearchDialog(server, index, query)
     dialog:onShowKeyboard()
 end
 
-function DriveBrowser.showResults(server, index, query)
+function DriveBrowser.showResults(server, index, query, on_return, back, page)
     local results = DriveLibrary.search(index, query)
     if #results == 0 then
         message("Không có bộ nào khớp \"" .. query .. "\".", function()
             UIManager:nextTick(function()
-                DriveBrowser.showSearchDialog(server, index, query)
+                DriveBrowser.showSearchDialog(server, index, query, back)
             end)
         end)
         return
     end
+    local view
+    local function reopen()
+        DriveBrowser.showResults(server, index, query, on_return or back, nil, view.page)
+    end
     local items = {}
     for _, series in ipairs(results) do
-        items[#items + 1] = seriesItem(server, series)
+        items[#items + 1] = seriesItem(server, series, reopen)
     end
-    return watchCovers(server,
-        ui.showCardView(string.format("Drive: %s (%d bộ)", query, #results), items))
+    view = ui.showCardView(string.format("Drive: %s (%d bộ)", query, #results), items, on_return)
+    return watchCovers(server, restorePage(view, page))
 end
 
-function DriveBrowser.showComplete(server, complete)
+function DriveBrowser.showComplete(server, complete, on_return, back, page)
+    local view
+    local function reopen()
+        DriveBrowser.showComplete(server, complete, on_return or back, nil, view.page)
+    end
     local items = {}
     for _, series in ipairs(complete) do
-        items[#items + 1] = seriesItem(server, series)
+        items[#items + 1] = seriesItem(server, series, reopen)
     end
-    return watchCovers(server,
-        ui.showCardView(string.format("Drive: đã full (%d bộ)", #complete), items))
+    view = ui.showCardView(string.format("Drive: đã full (%d bộ)", #complete), items, on_return)
+    return watchCovers(server, restorePage(view, page))
 end
 
 -- ============ Trang chính ============
@@ -565,8 +691,11 @@ updateIndex = function(server, on_return)
     end)
 end
 
-showHome = function(server, index, on_return)
+showHome = function(server, index, on_return, page)
     local view
+    local function reopen()
+        showHome(server, index, on_return, view.page)
+    end
     local complete = {}
     for _, series in ipairs(index.series) do
         if DriveLibrary.isComplete(series.n) then
@@ -577,14 +706,14 @@ showHome = function(server, index, on_return)
         {
             text = "⌕ Tìm truyện...",
             callback = function()
-                DriveBrowser.showSearchDialog(server, index)
+                DriveBrowser.showSearchDialog(server, index, nil, reopen)
             end,
         },
         {
             text = "✓ Bộ đã full",
             mandatory = string.format("%d bộ", #complete),
             callback = function()
-                DriveBrowser.showComplete(server, complete)
+                DriveBrowser.showComplete(server, complete, nil, reopen)
             end,
         },
         {
@@ -608,10 +737,10 @@ showHome = function(server, index, on_return)
         },
     }
     for _, series in ipairs(index.series) do
-        items[#items + 1] = seriesItem(server, series)
+        items[#items + 1] = seriesItem(server, series, reopen)
     end
     view = ui.showCardView(string.format("Kho truyện Drive (%d bộ)", #index.series), items, on_return)
-    return watchCovers(server, view)
+    return watchCovers(server, restorePage(view, page))
 end
 
 function DriveBrowser.show(context, on_return)

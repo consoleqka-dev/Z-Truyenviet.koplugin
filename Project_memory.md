@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.18` (`BUILD-1423`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.19` (`BUILD-1424`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -425,6 +425,12 @@ flowchart TD
 - **Cách làm:** thẻ có `thumb = true` được chừa ô bìa cao bằng hai dòng tên cộng hai dòng phụ; `cover()` chỉ đọc cache. `CardList.updateItems` gọi `menu:page_hook()` sau mỗi lần dựng trang, `drive_browser.lua` dùng nó để tải bìa còn thiếu của đúng trang đang xem rồi vẽ lại.
 - **Tránh khựng và lặp:** hoãn 0,3 giây để trang hiện trước và bỏ lượt tải nếu người dùng đã lật tiếp; mỗi bộ chỉ thử một lần trong một màn hình (nếu không, vẽ lại sẽ tải bìa lỗi mãi); cả trang lỗi thì nghỉ 60 giây; không có mạng thì không hỏi bật Wi-Fi.
 - **Không theo `fast_mode`:** cài đặt đó để tránh việc tìm bìa trên web chậm; bìa Kho Drive là ảnh nhỏ tạo sẵn trên máy chủ riêng và người dùng yêu cầu hiện.
+
+### 4.59. Đọc thẳng từ Kho Drive (BUILD-1424)
+- **Cách làm:** dịch vụ phụ trên máy chủ kho (cùng địa chỉ, cổng 8781, mã nằm ngoài repo) cắt một khoảng trang của tập PDF/CBZ/ZIP thành CBZ nhỏ. `drive_stream.lua` chia tập thành phần 5 trang đầu rồi 20 trang, giữ phần trước/đang đọc/sau, xóa phần còn lại. `drive_reader.lua` tự chuyển phần, chuyển tập; `drive_progress.lua` lưu trang theo cả tập, khóa bằng mã thư mục và mã file Drive nên đổi tên trên Drive không mất vị trí.
+- **Vị trí dùng chung** với bản đã tải cả tập. Bỏ khỏi Tủ truyện giữ vị trí; xóa khỏi Lịch sử đọc mới xóa vị trí.
+- **`background_fetch.lua` có làn (`lane`):** tải sẵn trang truyện chạy ở làn `drive` để không bị việc nền khác (tìm kiếm, kiểm tra chương mới) hủy, và ngược lại.
+- **Giới hạn:** "đi tới trang", dấu trang và thống kê của KOReader chỉ tính trong một phần. MOBI/RAR vẫn phải tải cả tập.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

@@ -442,6 +442,8 @@ local function safeComponent(text, suffix)
     return cutUtf8(name, DriveLibrary.max_name_bytes - #tail) .. tail
 end
 
+DriveLibrary.safeComponent = safeComponent
+
 -- Mọi file của một bộ nằm chung một thư mục (thư mục con ghép vào tên) để
 -- "Quản lý File Đã Tải" đếm và xóa được.
 function DriveLibrary.localDir(series_name)

@@ -250,6 +250,12 @@ end
 -- Trả về (trái, phải); phần nào không có là nil.
 function StoryItem:getDetailTexts()
     local reading = self.story.reading_chapter
+    local drive_reading
+    if self.story.kind == "drive" then
+        -- Vị trí theo trang của cả tập, thay cho số file đã tải.
+        drive_reading = require("truyenviet/drive_progress").summary(self.story.url)
+        reading = nil
+    end
     if type(reading) == "string" and reading ~= "" then
         reading = chapterLabel(reading)
         local percent = tonumber(self.story.reading_percent)
@@ -267,6 +273,9 @@ function StoryItem:getDetailTexts()
     if size_bytes and size_bytes > 0 then
         local LocalLibrary = require("truyenviet/local_library")
         size = "Dung lượng: " .. LocalLibrary.formatSize(size_bytes)
+    end
+    if drive_reading then
+        return "Đang đọc: " .. drive_reading, size
     end
     return downloaded, size
 end
