@@ -80,7 +80,7 @@ local function harness(options)
         "truyenviet/credential_manager", "truyenviet/external_link",
         "truyenviet/local_library",
         "truyenviet/search_service", "truyenviet/source_registry",
-        "truyenviet/widgets/story_results", "truyenviet/helpers",
+        "truyenviet/widgets/story_results", "truyenviet/widgets/card_list", "truyenviet/helpers",
         "truyenviet/windows", "socket" }) do
         modules[name] = {}
     end

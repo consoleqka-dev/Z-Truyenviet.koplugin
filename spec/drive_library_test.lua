@@ -214,6 +214,57 @@ local files = DriveLibrary.listFiles(index.series[3])
 check(files[1].name == "v2.pdf" and files[2].name == "v10.pdf", "xếp theo số")
 check(files[3].dir == "Ngoại truyện" and files[3].name == "a.cbz" and files[3].size == 5, "thư mục con ở sau")
 
+-- ============ Tên hiển thị ============
+
+local function split(name, title, detail, note)
+    local got_title, got_detail = DriveLibrary.splitName(name)
+    check(got_title == title and got_detail == detail,
+        note .. ": " .. tostring(got_title) .. " | " .. tostring(got_detail))
+end
+
+split("3x3 Eyes - Cô bé 3 mắt - Yuuzou Takada [577 chương]", "3x3 Eyes",
+    "Cô bé 3 mắt · Yuuzou Takada · 577 chương", "tách theo gạch nối")
+split("Khiên Hiệp Sĩ - Aneko Yusagi (Trọn Bộ 129 Chương Tiếng Việt)", "Khiên Hiệp Sĩ",
+    "Aneko Yusagi · 129 chương", "bỏ chữ thừa trong ngoặc")
+split("A - B [129 chương] (Trọn Bộ 129 Chương Tiếng Việt)", "A", "B · 129 chương", "không lặp ý")
+split("A (Trọn Bộ)", "A", "trọn bộ", "giữ chữ trọn bộ khi không có gì khác")
+split("A (Trọn Bộ PDF) [465 chương - đang ra]", "A", "PDF · 465 chương, đang ra",
+    "gạch nối trong ngoặc không tách tên")
+split("A [Trọn Bộ (P1 - P2)] - B", "A", "(P1, P2) · B", "ngoặc lồng nhau")
+split("A (Màu) Đặc biệt - B", "A Đặc biệt", "Màu · B", "ngoặc giữa tên chính")
+split("[Scan] A - B", "A", "Scan · B", "ngoặc ở đầu")
+split("Spider-Man", "Spider-Man", nil, "gạch nối liền chữ giữ nguyên")
+split("A (dở dang - B", "A (dở dang", "B", "ngoặc không đóng coi như chữ")
+split("[Raw]", "[Raw]", nil, "chỉ có ngoặc thì giữ nguyên tên")
+
+local function labels(names, dirs)
+    local list = {}
+    for i, name in ipairs(names) do
+        list[i] = { name = name, dir = dirs and dirs[i] or "" }
+    end
+    local out = {}
+    for i, file in ipairs(DriveLibrary.labelFiles(list)) do
+        out[i] = file.label
+    end
+    return table.concat(out, "|")
+end
+
+check(labels({ "Vũ Điệu Sân Cỏ Vol 01.pdf", "Vũ Điệu Sân Cỏ Vol 02.pdf" }) == "Vol 01.pdf|Vol 02.pdf",
+    "bỏ tên bộ lặp lại")
+check(labels({ "X T1.pdf", "X T10.pdf", "X - Ngoại truyện.pdf" }) == "T1.pdf|T10.pdf|X - Ngoại truyện.pdf",
+    "không cắt giữa số, file khác kiểu giữ nguyên")
+check(labels({ "Đọc Hiểu! TẬP 1 - A.pdf", "Đọc Hiểu! TẬP 2 - A.pdf" }) == "TẬP 1 - A.pdf|TẬP 2 - A.pdf",
+    "giữ phần đứng sau số tập")
+check(labels({ "Saga 5.pdf", "Saga 6.pdf" }) == "Saga 5.pdf|Saga 6.pdf", "tên ngắn giữ nguyên số trần")
+local long_name_prefix = "Tên bộ truyện rất dài dòng "
+check(labels({ long_name_prefix .. "01.cbz", long_name_prefix .. "02.cbz" }) == "01.cbz|02.cbz",
+    "tên dài thì số trần ra trước")
+check(labels({ "Z Vol 1.pdf" }) == "Z Vol 1.pdf", "một file thì giữ tên đầy đủ")
+check(labels({ "Z Vol 1.pdf", "Z Vol 2.pdf" }, { "a", "b" }) == "Z Vol 1.pdf|Z Vol 2.pdf",
+    "so trong từng thư mục")
+check(labels({ "My Story.pdf", "My Story 2.pdf" }) == "My Story.pdf|My Story 2.pdf",
+    "không cắt khi chỉ một file có số")
+
 -- ============ Đường dẫn trên máy ============
 
 check(

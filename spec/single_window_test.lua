@@ -99,7 +99,7 @@ for _, name in ipairs({
     "logger", "ui/network/manager", "ui/trapper",
     "truyenviet/async_pool", "truyenviet/chapter_downloader", "truyenviet/cover_cache",
     "truyenviet/credential_manager", "truyenviet/local_library", "truyenviet/search_service",
-    "truyenviet/source_registry", "truyenviet/widgets/story_results", "truyenviet/debugger",
+    "truyenviet/source_registry", "truyenviet/widgets/story_results", "truyenviet/widgets/card_list", "truyenviet/debugger",
     "truyenviet/helpers", "truyenviet/chapter_cache", "truyenviet/background_fetch",
     "truyenviet/document_builder", "truyenviet/font_helper",
 }) do

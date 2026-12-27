@@ -217,6 +217,174 @@ function DriveLibrary.listFiles(series)
     return files
 end
 
+-- ============ Tên hiển thị ============
+-- Tên thư mục trên Drive thường là "Tên - Tên khác - Tác giả [N chương]", quá dài
+-- cho một dòng. Chỉ đổi cách hiển thị: đường dẫn trên máy vẫn dùng tên đầy đủ.
+
+local CLOSERS = { [")"] = "(", ["]"] = "[" }
+local TITLE_SEPARATORS = { " - ", " – " }
+
+-- Chia tên theo " - " nằm ngoài ngoặc; mỗi đoạn là danh sách mảnh chữ hoặc
+-- nội dung trong ngoặc, theo đúng thứ tự.
+local function parseName(name)
+    local closing, stack = {}, {}
+    for i = 1, #name do
+        local char = name:sub(i, i)
+        if char == "(" or char == "[" then
+            stack[#stack + 1] = i
+        elseif CLOSERS[char] then
+            for s = #stack, 1, -1 do
+                if name:sub(stack[s], stack[s]) == CLOSERS[char] then
+                    closing[stack[s]] = i
+                    for k = #stack, s, -1 do
+                        stack[k] = nil
+                    end
+                    break
+                end
+            end
+        end
+    end
+
+    local segments = { {} }
+    local start, i = 1, 1
+    local function push(text, group)
+        text = Util.trim(text)
+        if text ~= "" then
+            table.insert(segments[#segments], { text = text, group = group })
+        end
+    end
+    while i <= #name do
+        local separator
+        for _, candidate in ipairs(TITLE_SEPARATORS) do
+            if name:sub(i, i + #candidate - 1) == candidate then
+                separator = candidate
+            end
+        end
+        if closing[i] then
+            push(name:sub(start, i - 1))
+            push(name:sub(i + 1, closing[i] - 1), true)
+            i = closing[i] + 1
+            start = i
+        elseif separator then
+            push(name:sub(start, i - 1))
+            segments[#segments + 1] = {}
+            i = i + #separator
+            start = i
+        else
+            i = i + 1
+        end
+    end
+    push(name:sub(start))
+    return segments
+end
+
+local function tidy(text)
+    return (text:gsub("%s+", " "):gsub("^[%s,%-]+", ""):gsub("[%s,%-]+$", ""))
+end
+
+-- "Trọn Bộ 129 Chương Tiếng Việt" -> "129 chương".
+local function cleanNote(text)
+    local complete = false
+    text = text:gsub("%s+%-%s+", ", "):gsub("[Tt]iếng [Vv]iệt", "")
+    for _, phrase in ipairs({ "[Tt]rọn [Bb]ộ", "TRỌN BỘ" }) do
+        local count
+        text, count = text:gsub(phrase, "")
+        complete = complete or count > 0
+    end
+    text = tidy(text):gsub("(%d) Chương", "%1 chương"):gsub("(%d) Tập", "%1 tập")
+    if text == "" and complete then
+        return "trọn bộ"
+    end
+    return text
+end
+
+-- Trả tên chính và dòng phụ (nil nếu không có gì thêm).
+function DriveLibrary.splitName(name)
+    local segments = parseName(name)
+    local title, title_segment
+    for index, segment in ipairs(segments) do
+        local words = {}
+        for _, piece in ipairs(segment) do
+            if not piece.group then
+                words[#words + 1] = piece.text
+            end
+        end
+        if #words > 0 then
+            title, title_segment = table.concat(words, " "), index
+            break
+        end
+    end
+    if not title then
+        return name, nil
+    end
+
+    local details, seen = {}, {}
+    for index, segment in ipairs(segments) do
+        for _, piece in ipairs(segment) do
+            if piece.group or index ~= title_segment then
+                local text = piece.group and cleanNote(piece.text) or piece.text
+                local key = DriveLibrary.fold(text)
+                if text ~= "" and not seen[key] then
+                    seen[key] = true
+                    details[#details + 1] = text
+                end
+            end
+        end
+    end
+    return title, #details > 0 and table.concat(details, " · ") or nil
+end
+
+-- string.lower chỉ đổi chữ ASCII nên ghi sẵn cả dạng chữ hoa có dấu.
+local VOLUME_WORDS = {
+    "vol", "tập", "tẬp", "tap", "chapter", "chap", "chương", "chƯƠng",
+    "quyển", "quyỂn", "cuốn", "cuỐn", "phần", "phẦn",
+}
+
+local function startsVolume(lower, p)
+    for _, word in ipairs(VOLUME_WORDS) do
+        if lower:sub(p, p + #word - 1) == word and lower:find("^[%s%._#]*%d", p + #word) then
+            return true
+        end
+    end
+    if lower:find("^[tcv]%d", p) then
+        return true
+    end
+    -- Số trần ở cuối ("... 05.pdf") chỉ rút khi tên bộ đủ dài để đáng bỏ.
+    return p > 30 and lower:find("^%d+%.%a+$", p) ~= nil
+end
+
+-- Phần đứng trước "Vol 01", "Tập 1", "T1"... trong tên file; nil nếu không có.
+local function volumePrefix(name)
+    local lower = name:lower()
+    for p = 2, #lower do
+        if lower:sub(p - 1, p - 1):find("^[%s%-_%.%]%)]") and startsVolume(lower, p) then
+            return name:sub(1, p - 1)
+        end
+    end
+end
+
+-- Gán file.label: bỏ phần tên bộ lặp lại ở đầu để số tập hiện ra trước. Chỉ bỏ
+-- khi từ hai file trong cùng thư mục có chung phần đó.
+function DriveLibrary.labelFiles(files)
+    local shared = {}
+    for _, file in ipairs(files) do
+        local prefix = volumePrefix(file.name)
+        if prefix then
+            local key = file.dir .. "\0" .. prefix
+            shared[key] = (shared[key] or 0) + 1
+        end
+    end
+    for _, file in ipairs(files) do
+        local prefix = volumePrefix(file.name)
+        if prefix and shared[file.dir .. "\0" .. prefix] > 1 then
+            file.label = file.name:sub(#prefix + 1)
+        else
+            file.label = file.name
+        end
+    end
+    return files
+end
+
 -- ============ File trên máy ============
 
 local function cutUtf8(text, limit)

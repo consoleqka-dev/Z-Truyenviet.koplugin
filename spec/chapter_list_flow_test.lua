@@ -200,7 +200,7 @@ end
 for _, name in ipairs({
     "truyenviet/async_pool", "truyenviet/chapter_downloader", "truyenviet/cover_cache",
     "truyenviet/credential_manager", "truyenviet/local_library", "truyenviet/search_service",
-    "truyenviet/source_registry", "truyenviet/widgets/story_results", "truyenviet/debugger",
+    "truyenviet/source_registry", "truyenviet/widgets/story_results", "truyenviet/widgets/card_list", "truyenviet/debugger",
     "truyenviet/helpers",
 }) do
     package.preload[name] = function() return stub() end

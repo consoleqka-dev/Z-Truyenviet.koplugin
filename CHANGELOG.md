@@ -1,3 +1,10 @@
+## 3.19.15 (BUILD-1420) - 2026-12-27
+
+### Improvements
+- **Kho truyện Drive** hiện dạng thẻ: tên bộ in đậm, dòng dưới nhỏ và nhạt ghi tên khác, tác giả, số chương. Tên dài xuống dòng thay vì bị cắt. Áp dụng cho danh sách, kết quả tìm và danh sách file.
+- Bỏ chữ thừa "Trọn Bộ … Tiếng Việt", giữ lại số chương và trạng thái.
+- Trong một bộ, tên file bỏ phần tên bộ lặp lại để số tập hiện ra trước (`Vol 01…`). File trên máy vẫn giữ tên đầy đủ.
+
 ## 3.19.14 (BUILD-1419) - 2026-12-26
 
 ### Bug Fixes

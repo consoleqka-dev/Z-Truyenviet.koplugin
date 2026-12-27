@@ -1,0 +1,288 @@
+-- Danh sách dạng thẻ trên nền Menu của KOReader: tên in đậm (dài thì xuống
+-- dòng), dòng phụ nhỏ và nhạt, ghi chú nằm bên phải tên. Menu vẫn lo lật
+-- trang, thanh tiêu đề, vuốt và phím; ở đây chỉ thay cách chia trang và cách
+-- dựng từng mục. Mục là { text, detail, mandatory | mandatory_func, ... }.
+local Blitbuffer = require("ffi/blitbuffer")
+local Device = require("device")
+local FrameContainer = require("ui/widget/container/framecontainer")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local HorizontalGroup = require("ui/widget/horizontalgroup")
+local HorizontalSpan = require("ui/widget/horizontalspan")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local LineWidget = require("ui/widget/linewidget")
+local Size = require("ui/size")
+local TextBoxWidget = require("ui/widget/textboxwidget")
+local TextWidget = require("ui/widget/textwidget")
+local UIManager = require("ui/uimanager")
+local VerticalGroup = require("ui/widget/verticalgroup")
+local VerticalSpan = require("ui/widget/verticalspan")
+
+local FontHelper = require("truyenviet/font_helper")
+
+local CardList = {
+    title_font_size = 20,
+    detail_font_size = 16,
+    max_title_lines = 3,
+    max_detail_lines = 2,
+}
+
+local function textWidth(text, face, bold)
+    local widget = TextWidget:new{ text = text, face = face, bold = bold }
+    local width = widget:getSize().w
+    widget:free()
+    return width
+end
+
+local function lineHeight(face, bold)
+    local box = TextBoxWidget:new{ text = "A", face = face, bold = bold, width = 1000 }
+    local height = box:getSize().h
+    box:free()
+    return height
+end
+
+local function metrics(menu)
+    local width = menu.inner_dimen.w
+    local cached = menu._card_metrics
+    if cached and cached.width == width then
+        return cached
+    end
+    local title_face = FontHelper:getFace("smallinfofont", CardList.title_font_size)
+    local detail_face = FontHelper:getFace("smallinfofont", CardList.detail_font_size)
+    cached = {
+        width = width,
+        title_face = title_face,
+        detail_face = detail_face,
+        title_line = lineHeight(title_face, true),
+        detail_line = lineHeight(detail_face),
+        padding_h = Size.padding.large,
+        padding_v = Size.padding.large,
+        gap = Size.padding.large,
+        line = Size.line.medium,
+        text_width = width - 2 * Size.padding.large,
+        -- Trạng thái tải đổi trong lúc xem nên chừa sẵn chỗ cho chữ dài nhất.
+        status_width = textWidth("⤓ đang tải", detail_face),
+    }
+    menu._card_metrics = cached
+    return cached
+end
+
+-- Số dòng khi xuống dòng ở bề rộng cho trước. Phần lớn vừa một dòng nên đo
+-- nhanh trước, chỉ dựng TextBoxWidget khi phải xuống dòng.
+local function countLines(text, face, bold, width, limit)
+    if textWidth(text, face, bold) <= width then
+        return 1
+    end
+    local box = TextBoxWidget:new{
+        text = text, face = face, bold = bold, width = width, for_measurement_only = true,
+    }
+    local lines = #box.vertical_string_list
+    box:free()
+    return math.min(lines, limit)
+end
+
+local function layoutOf(item, m)
+    local cached = item._card
+    if cached and cached.metrics == m and cached.mandatory == item.mandatory then
+        return cached
+    end
+    local mandatory_width = 0
+    if item.mandatory_func then
+        mandatory_width = m.status_width
+    elseif item.mandatory then
+        mandatory_width = textWidth(tostring(item.mandatory), m.detail_face)
+    end
+    local title_width = m.text_width - (mandatory_width > 0 and mandatory_width + m.gap or 0)
+    local layout = {
+        metrics = m,
+        mandatory = item.mandatory,
+        mandatory_width = mandatory_width,
+        title_width = title_width,
+        title_lines = countLines(item.text, m.title_face, true, title_width, CardList.max_title_lines),
+        detail_lines = 0,
+    }
+    if item.detail then
+        layout.detail_lines = countLines(item.detail, m.detail_face, false, m.text_width, CardList.max_detail_lines)
+    end
+    layout.height = 2 * m.padding_v + m.line
+        + layout.title_lines * m.title_line + layout.detail_lines * m.detail_line
+    item._card = layout
+    return layout
+end
+
+-- Thay Menu:setupItemHeights: thẻ cao thấp khác nhau, xếp đầy từng trang. Dòng
+-- tiêu đề thư mục không được nằm một mình ở cuối trang.
+function CardList.setupItemHeights(menu)
+    local m = metrics(menu)
+    local items = menu.item_table
+    menu.page_items = {}
+    local page, used = {}, 0
+    for index, item in ipairs(items) do
+        item.height = layoutOf(item, m).height
+        local needed = item.height
+        if item.select_enabled == false and items[index + 1] then
+            needed = needed + layoutOf(items[index + 1], m).height
+        end
+        if used + needed > menu.available_height and #page > 0 then
+            table.insert(menu.page_items, page)
+            page, used = {}, 0
+        end
+        page[#page + 1] = index
+        used = used + item.height
+    end
+    table.insert(menu.page_items, page)
+end
+
+local CardItem = InputContainer:extend{
+    entry = nil,
+    menu = nil,
+}
+
+function CardItem:init()
+    local item = self.entry
+    local m = self.menu._card_metrics
+    local layout = layoutOf(item, m)
+    self.dimen = Geom:new{ x = 0, y = 0, w = m.width, h = layout.height }
+
+    local function textBox(text, face, bold, width, lines, line_height, color)
+        return TextBoxWidget:new{
+            text = text,
+            face = face,
+            bold = bold,
+            width = width,
+            height = lines * line_height,
+            height_overflow_show_ellipsis = true,
+            fgcolor = color,
+        }
+    end
+
+    local title_row = HorizontalGroup:new{
+        align = "top",
+        textBox(item.text, m.title_face, true, layout.title_width, layout.title_lines, m.title_line,
+            item.dim and Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_BLACK),
+    }
+    local mandatory = item.mandatory_func and item.mandatory_func() or item.mandatory
+    if mandatory then
+        local label = TextWidget:new{
+            text = tostring(mandatory),
+            face = m.detail_face,
+            max_width = layout.mandatory_width,
+        }
+        local free = m.text_width - layout.title_width - label:getSize().w
+        table.insert(title_row, HorizontalSpan:new{ width = math.max(free, 0) })
+        table.insert(title_row, label)
+    end
+
+    local column = VerticalGroup:new{ align = "left", title_row }
+    if item.detail then
+        table.insert(column, textBox(item.detail, m.detail_face, false, m.text_width,
+            layout.detail_lines, m.detail_line, Blitbuffer.COLOR_DARK_GRAY))
+    end
+
+    local body_height = layout.height - m.line
+    self.separator = LineWidget:new{
+        dimen = Geom:new{ w = m.width, h = m.line },
+        background = Blitbuffer.COLOR_GRAY,
+    }
+    self[1] = FrameContainer:new{
+        padding = 0,
+        margin = 0,
+        bordersize = 0,
+        VerticalGroup:new{
+            align = "left",
+            VerticalSpan:new{ width = m.padding_v },
+            HorizontalGroup:new{
+                HorizontalSpan:new{ width = m.padding_h },
+                column,
+            },
+            VerticalSpan:new{ width = math.max(body_height - m.padding_v - column:getSize().h, 0) },
+            self.separator,
+        },
+    }
+
+    if Device:isTouchDevice() then
+        self.ges_events.TapSelect = {
+            GestureRange:new{ ges = "tap", range = self.dimen },
+        }
+        self.ges_events.HoldSelect = {
+            GestureRange:new{ ges = "hold", range = self.dimen },
+        }
+    end
+end
+
+function CardItem:onFocus()
+    self.separator.background = Blitbuffer.COLOR_BLACK
+    return true
+end
+
+function CardItem:onUnfocus()
+    self.separator.background = Blitbuffer.COLOR_GRAY
+    return true
+end
+
+-- Chớp đảo màu rồi mới gọi hành động, giống MenuItem của KOReader.
+function CardItem:flashThen(action)
+    local frame = self[1]
+    if not frame.dimen then
+        return true
+    end
+    if self.entry.select_enabled == false or G_reader_settings:isFalse("flash_ui") then
+        action()
+        return true
+    end
+    frame.invert = true
+    UIManager:widgetInvert(frame, frame.dimen.x, frame.dimen.y)
+    UIManager:setDirty(nil, "fast", frame.dimen)
+    UIManager:forceRePaint()
+    UIManager:yieldToEPDC()
+    frame.invert = false
+    UIManager:widgetInvert(frame, frame.dimen.x, frame.dimen.y)
+    UIManager:setDirty(nil, "ui", frame.dimen)
+    action()
+    UIManager:forceRePaint()
+    return true
+end
+
+function CardItem:onTapSelect()
+    return self:flashThen(function()
+        self.menu:onMenuSelect(self.entry)
+    end)
+end
+
+function CardItem:onHoldSelect()
+    return self:flashThen(function()
+        self.menu:onMenuHold(self.entry)
+    end)
+end
+
+-- Thay Menu:updateItems: cùng trình tự, chỉ dựng CardItem thay cho MenuItem.
+function CardList.updateItems(menu, select_number, no_recalculate_dimen)
+    local old_dimen = menu.dimen and menu.dimen:copy()
+    menu.layout = {}
+    menu.item_group:clear()
+    menu.page_info:resetLayout()
+    menu.return_button:resetLayout()
+    menu.content_group:resetLayout()
+    menu:_recalculateDimen(no_recalculate_dimen)
+
+    for position, index in ipairs(menu.page_items[menu.page] or {}) do
+        local item = menu.item_table[index]
+        item.idx = index
+        if index == menu.itemnumber then
+            select_number = position
+        end
+        local card = CardItem:new{ entry = item, menu = menu, show_parent = menu.show_parent }
+        table.insert(menu.item_group, card)
+        table.insert(menu.layout, { card })
+    end
+
+    menu:updatePageInfo(select_number)
+    menu:mergeTitleBarIntoLayout()
+
+    UIManager:setDirty(menu.show_parent, function()
+        local refresh_dimen = old_dimen and old_dimen:combine(menu.dimen) or menu.dimen
+        return "ui", refresh_dimen
+    end)
+end
+
+return CardList

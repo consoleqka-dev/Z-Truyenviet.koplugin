@@ -28,6 +28,7 @@ local SearchService = require("truyenviet/search_service")
 local SourceRegistry = require("truyenviet/source_registry")
 local Storage = require("truyenviet/storage")
 local StoryResults = require("truyenviet/widgets/story_results")
+local CardList = require("truyenviet/widgets/card_list")
 local Version = require("truyenviet/version")
 local Debug = require("truyenviet/debugger")
 local Util = require("truyenviet/helpers")
@@ -258,8 +259,16 @@ local function runOnline(callback)
     end)
 end
 
-local function showView(title, items, on_return_callback)
-    local view = ListView:new{
+-- Cùng khung với ListView, mỗi mục là một thẻ (xem widgets/card_list.lua).
+local CardListView = ListView:extend{
+    -- Menu chia trang theo chiều cao từng mục khi có items_max_lines.
+    items_max_lines = true,
+    setupItemHeights = CardList.setupItemHeights,
+    updateItems = CardList.updateItems,
+}
+
+local function showView(title, items, on_return_callback, view_class)
+    local view = (view_class or ListView):new{
         title = title,
         item_table = items,
         on_return_callback = on_return_callback,
@@ -267,6 +276,10 @@ local function showView(title, items, on_return_callback)
     }
     UIManager:show(view)
     return view
+end
+
+local function showCardView(title, items, on_return_callback)
+    return showView(title, items, on_return_callback, CardListView)
 end
 
 -- Thư mục không bao giờ bị xóa (kể cả thư mục cha của chúng).
@@ -2954,6 +2967,7 @@ function Browser:showDriveLibrary(on_return)
     require("truyenviet/drive_browser").show({
         browser = self,
         showView = showView,
+        showCardView = showCardView,
         closeAndRun = closeAndRun,
         withLoading = withLoading,
         runOnline = runOnline,

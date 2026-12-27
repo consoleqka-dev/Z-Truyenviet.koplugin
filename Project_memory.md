@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.14` (`BUILD-1419`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.15` (`BUILD-1420`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -402,6 +402,12 @@ flowchart TD
 - **Nguyên nhân:** `addToMainMenu` đăng ký hai mục cùng `sorting_hint = "tools"` (`truyenviet` và `truyenviet_tools`/`truyenviet_reader_tools`). Gộp file chỉ `os.remove` chương gốc nên thư mục `.sdr` nằm lại.
 - **Khắc phục:** chỉ giữ `truyenviet` ở tab Công cụ. Thêm `Storage:removeMergedChapter`: xóa chương rồi `DocSettings:purge` sidecar, trừ khi sidecar có đánh dấu, ghi chú hoặc nhận xét.
 - **Bài học:** kiểm tra menu trên máy thật trước khi đổ lỗi cho cấu hình (`extra_plugin_paths` không liên quan). Xóa file sách thì phải tính cả sidecar.
+
+### 4.55. Danh sách Kho truyện Drive dạng thẻ (BUILD-1420)
+
+- **Vấn đề:** tên thư mục trên Drive dạng `Tên - Tên khác - Tác giả [N chương]` (546/872 bộ dài hơn 45 ký tự) bị `Menu` cắt, mất tác giả và số chương.
+- **Cách làm:** `widgets/card_list.lua` thay `setupItemHeights` và `updateItems` của `Menu`, còn lật trang, thanh tiêu đề, vuốt và phím giữ nguyên. `DriveLibrary.splitName` tách tên và dòng phụ, `labelFiles` bỏ phần tên bộ lặp lại ở tên file. Chỉ đổi hiển thị, đường dẫn trên máy vẫn dùng tên đầy đủ.
+- **Bài học:** đặt `items_max_lines` thì `Menu` tự chia trang theo `page_items`, nên có thể làm mục cao thấp khác nhau mà không phải viết lại phần lật trang. `updateItems` phải bám theo bản KOReader đang dùng (v2026.07.1); nâng KOReader thì so lại với `menu.lua`.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

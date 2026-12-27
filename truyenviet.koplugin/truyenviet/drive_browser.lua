@@ -238,7 +238,7 @@ end
 function DriveBrowser.showSeries(server, series)
     local view
     local items = {}
-    local files = DriveLibrary.listFiles(series)
+    local files = DriveLibrary.labelFiles(DriveLibrary.listFiles(series))
     local current_dir = ""
     for _, file in ipairs(files) do
         if file.dir ~= current_dir then
@@ -249,7 +249,7 @@ function DriveBrowser.showSeries(server, series)
         end
         local entry = file
         items[#items + 1] = {
-            text = entry.name,
+            text = entry.label,
             mandatory_func = function()
                 return fileStatus(series.n, entry)
             end,
@@ -268,14 +268,17 @@ function DriveBrowser.showSeries(server, series)
             end,
         }
     end
-    view = ui.showView(string.format("%s (%d file)", Util.shorten(series.n, 28), #files), items)
+    local title = DriveLibrary.splitName(series.n)
+    view = ui.showCardView(string.format("%s (%d file)", Util.shorten(title, 28), #files), items)
     view.drive_series = series.n
     return view
 end
 
 local function seriesItem(server, series)
+    local title, detail = DriveLibrary.splitName(series.n)
     return {
-        text = series.n,
+        text = title,
+        detail = detail,
         mandatory = string.format("%d file", #(series.f or {})),
         callback = function()
             DriveBrowser.showSeries(server, series)
@@ -332,7 +335,7 @@ function DriveBrowser.showResults(server, index, query)
     for _, series in ipairs(results) do
         items[#items + 1] = seriesItem(server, series)
     end
-    return ui.showView(string.format("Drive: %s (%d bộ)", query, #results), items)
+    return ui.showCardView(string.format("Drive: %s (%d bộ)", query, #results), items)
 end
 
 -- ============ Trang chính ============
@@ -437,7 +440,7 @@ showHome = function(server, index, on_return)
     for _, series in ipairs(index.series) do
         items[#items + 1] = seriesItem(server, series)
     end
-    view = ui.showView(string.format("Kho truyện Drive (%d bộ)", #index.series), items, on_return)
+    view = ui.showCardView(string.format("Kho truyện Drive (%d bộ)", #index.series), items, on_return)
     return view
 end
 

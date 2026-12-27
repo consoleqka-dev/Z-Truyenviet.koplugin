@@ -174,7 +174,7 @@ for _, name in ipairs({
     "truyenviet/chapter_cache", "truyenviet/chapter_order", "truyenviet/chapter_position",
     "truyenviet/cover_cache", "truyenviet/credential_manager", "truyenviet/local_library",
     "truyenviet/reader", "truyenviet/search_service", "truyenviet/source_registry",
-    "truyenviet/widgets/story_results", "truyenviet/debugger", "truyenviet/windows",
+    "truyenviet/widgets/story_results", "truyenviet/widgets/card_list", "truyenviet/debugger", "truyenviet/windows",
 }) do
     package.preload[name] = function() return stub() end
 end
