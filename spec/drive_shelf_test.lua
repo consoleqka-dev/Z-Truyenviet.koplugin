@@ -85,7 +85,7 @@ local in_pool = false
 package.preload["truyenviet/cover_cache"] = function()
     return {
         get = function(_, story)
-            return cached_covers[story.url]
+            return cached_covers[story.url] or cached_covers[story.cover_url]
         end,
         download = function(_, story, source, override)
             assert(in_pool, "CoverCache:download chỉ chạy được trong luồng AsyncPool")
@@ -238,5 +238,28 @@ end
 check(DriveShelf.fetchCovers(server, stories) == DriveShelf.max_cover_fetch, "tối đa 10 ảnh một lần")
 check(#downloads == 10 and stories[3].cover_path ~= nil and stories[14].cover_path == nil, "gắn cover_path")
 check(stories[1].cover_path == nil and plain.cover_path == nil, "không đụng nguồn khác hay bộ không bìa")
+
+-- ============ Bìa trên danh sách Kho Drive ============
+
+local shown = {
+    series("Bộ có bìa", "ID_c1", 1, "c1.jpg"),
+    series("Bộ không bìa", "ID_c2", 1),
+    series("Bộ đã lưu bìa", "ID_c3", 1, "c3.jpg"),
+}
+check(DriveShelf.cachedCover(shown[1]) == nil and DriveShelf.cachedCover(shown[2]) == nil, "chưa có bìa trên máy")
+cached_covers["drive://cover/c3.jpg"] = "cache/c3.jpg"
+check(DriveShelf.cachedCover(shown[3]) == "cache/c3.jpg", "bìa đã lưu")
+
+local tried = {}
+local missing = DriveShelf.missingCovers(shown, tried)
+check(#missing == 1 and missing[1] == shown[1], "chỉ tải bìa máy chủ có mà máy chưa có")
+downloads = {}
+check(DriveShelf.fetchSeriesCovers(server, missing) == 1, "đếm bìa tải được")
+check(#downloads == 1 and downloads[1].override.url == server .. "/index/covers/c1.jpg", "đúng địa chỉ bìa")
+check(#DriveShelf.missingCovers(shown, tried) == 0, "bìa lỗi không bị thử lại trong cùng màn hình")
+
+fail_download = true
+check(DriveShelf.fetchSeriesCovers(server, { shown[1] }) == 0, "máy chủ lỗi thì không bìa nào")
+fail_download = false
 
 print("drive_shelf_test: " .. tests_run .. " checks passed")

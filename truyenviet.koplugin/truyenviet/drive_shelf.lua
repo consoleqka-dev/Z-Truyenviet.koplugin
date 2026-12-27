@@ -143,6 +143,43 @@ function DriveShelf.fetchCover(server, story)
     return path
 end
 
+-- Đường dẫn bìa đã có trong cache của một bộ trong danh mục, nil nếu chưa có.
+function DriveShelf.cachedCover(series)
+    if not series.c then
+        return nil
+    end
+    return CoverCache:get({ cover_url = COVER_PREFIX .. series.c })
+end
+
+-- Các bộ có bìa trên máy chủ mà máy chưa có. tried ghi các bộ đã đưa ra một
+-- lần trong màn hình này, để bìa tải lỗi không bị thử lại liên tục.
+function DriveShelf.missingCovers(series_list, tried)
+    local missing = {}
+    for _, series in ipairs(series_list) do
+        if series.c and not tried[series] and not DriveShelf.cachedCover(series) then
+            tried[series] = true
+            missing[#missing + 1] = series
+        end
+    end
+    return missing
+end
+
+-- Tải bìa cho các bộ đang hiện trên màn hình; trả về số bìa tải được.
+function DriveShelf.fetchSeriesCovers(server, series_list)
+    local stories = {}
+    for index, series in ipairs(series_list) do
+        stories[index] = DriveShelf.story(series)
+    end
+    DriveShelf.fetchCovers(server, stories)
+    local fetched = 0
+    for _, story in ipairs(stories) do
+        if story.cover_path then
+            fetched = fetched + 1
+        end
+    end
+    return fetched
+end
+
 -- Gắn cover_path cho các mục còn thiếu bìa, tối đa max_cover_fetch ảnh một lần.
 function DriveShelf.fetchCovers(server, stories)
     local tasks = {}

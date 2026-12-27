@@ -18,6 +18,11 @@ local Windows = require("truyenviet/windows")
 local MB = 1024 * 1024
 -- Chừa lại sau khi tải để máy còn chỗ ghi tiến độ đọc và cache.
 local SPARE_BYTES = 200 * MB
+-- Máy chủ không tới được thì nghỉ một lúc, kẻo lật trang nào cũng khựng.
+local COVER_RETRY_SECONDS = 60
+-- Chờ màn hình vẽ xong rồi mới tải bìa; lật tiếp trong lúc đó thì bỏ lượt này.
+local COVER_DELAY = 0.3
+local cover_failed_at = 0
 
 local DriveBrowser = {}
 
@@ -330,6 +335,38 @@ function DriveBrowser.showSeries(server, series, on_return)
     return view
 end
 
+-- Tải bìa còn thiếu cho các thẻ của trang đang xem rồi vẽ lại. Không hỏi bật
+-- Wi-Fi: không có mạng thì chỉ hiện bìa đã lưu.
+local function watchCovers(server, view)
+    local tried = {}
+    view.page_hook = function()
+        if not server or os.time() - cover_failed_at < COVER_RETRY_SECONDS or not ui.isOnline() then
+            return
+        end
+        local page = view.page
+        local visible = {}
+        for _, index in ipairs(view.page_items[page] or {}) do
+            visible[#visible + 1] = view.item_table[index].series
+        end
+        UIManager:scheduleIn(COVER_DELAY, function()
+            if view._truyenviet_closed or view._truyenviet_hidden or view.page ~= page then
+                return
+            end
+            local missing = DriveShelf.missingCovers(visible, tried)
+            if #missing == 0 then
+                return
+            end
+            if DriveShelf.fetchSeriesCovers(server, missing) > 0 then
+                refreshView(view)
+            else
+                cover_failed_at = os.time()
+            end
+        end)
+    end
+    view:page_hook()
+    return view
+end
+
 local function seriesItem(server, series)
     local title, detail = DriveLibrary.splitName(series.n)
     local count = string.format("%d file", #(series.f or {}))
@@ -337,6 +374,11 @@ local function seriesItem(server, series)
         text = title,
         detail = detail,
         mandatory = DriveLibrary.isComplete(series.n) and "Full · " .. count or count,
+        series = series,
+        thumb = true,
+        cover = function()
+            return DriveShelf.cachedCover(series)
+        end,
         callback = function()
             DriveBrowser.showSeries(server, series)
         end,
@@ -440,7 +482,8 @@ function DriveBrowser.showResults(server, index, query)
     for _, series in ipairs(results) do
         items[#items + 1] = seriesItem(server, series)
     end
-    return ui.showCardView(string.format("Drive: %s (%d bộ)", query, #results), items)
+    return watchCovers(server,
+        ui.showCardView(string.format("Drive: %s (%d bộ)", query, #results), items))
 end
 
 function DriveBrowser.showComplete(server, complete)
@@ -448,7 +491,8 @@ function DriveBrowser.showComplete(server, complete)
     for _, series in ipairs(complete) do
         items[#items + 1] = seriesItem(server, series)
     end
-    return ui.showCardView(string.format("Drive: đã full (%d bộ)", #complete), items)
+    return watchCovers(server,
+        ui.showCardView(string.format("Drive: đã full (%d bộ)", #complete), items))
 end
 
 -- ============ Trang chính ============
@@ -567,7 +611,7 @@ showHome = function(server, index, on_return)
         items[#items + 1] = seriesItem(server, series)
     end
     view = ui.showCardView(string.format("Kho truyện Drive (%d bộ)", #index.series), items, on_return)
-    return view
+    return watchCovers(server, view)
 end
 
 function DriveBrowser.show(context, on_return)

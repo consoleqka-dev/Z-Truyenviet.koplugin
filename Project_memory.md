@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.17` (`BUILD-1422`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.18` (`BUILD-1423`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -420,6 +420,11 @@ flowchart TD
 - **Bìa:** máy chủ kho tạo ảnh nhỏ và ghi tên file vào trường `c` của `index.json`; plugin chỉ tải `<máy chủ>/index/covers/<c>`. Ảnh lấy theo tên trùng khớp trên AniList/MangaDex, không có thì lấy trang đầu của tập 1 (đọc từng đoạn file, không tải cả PDF).
 - **Giới hạn đã biết:** file đã tải nằm theo tên thư mục Drive, nên đổi tên thư mục trên Drive thì bộ đó hiện như chưa tải.
 - **Bài học:** `CoverCache:download` chỉ chạy được trong luồng của `AsyncPool` (nó dùng copas); gọi thẳng từ nút bấm thì lỗi `table index is nil` và thẻ hiện "No Cover". Test giả `CoverCache` phải kiểm tra điều này, và phải thử trên máy thật.
+
+### 4.58. Ảnh bìa trên thẻ của Kho Drive (BUILD-1423)
+- **Cách làm:** thẻ có `thumb = true` được chừa ô bìa cao bằng hai dòng tên cộng hai dòng phụ; `cover()` chỉ đọc cache. `CardList.updateItems` gọi `menu:page_hook()` sau mỗi lần dựng trang, `drive_browser.lua` dùng nó để tải bìa còn thiếu của đúng trang đang xem rồi vẽ lại.
+- **Tránh khựng và lặp:** hoãn 0,3 giây để trang hiện trước và bỏ lượt tải nếu người dùng đã lật tiếp; mỗi bộ chỉ thử một lần trong một màn hình (nếu không, vẽ lại sẽ tải bìa lỗi mãi); cả trang lỗi thì nghỉ 60 giây; không có mạng thì không hỏi bật Wi-Fi.
+- **Không theo `fast_mode`:** cài đặt đó để tránh việc tìm bìa trên web chậm; bìa Kho Drive là ảnh nhỏ tạo sẵn trên máy chủ riêng và người dùng yêu cầu hiện.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

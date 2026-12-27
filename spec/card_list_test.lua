@@ -40,12 +40,13 @@ stub("ui/widget/textboxwidget", {
 for _, name in ipairs({
     "ffi/blitbuffer", "device", "ui/widget/container/framecontainer", "ui/geometry",
     "ui/gesturerange", "ui/widget/horizontalgroup", "ui/widget/horizontalspan",
+    "ui/widget/container/centercontainer", "ui/widget/imagewidget",
     "ui/widget/linewidget", "ui/uimanager", "ui/widget/verticalgroup", "ui/widget/verticalspan",
 }) do
     stub(name, {})
 end
 stub("ui/widget/container/inputcontainer", { extend = function(_, o) return o end })
-stub("ui/size", { padding = { large = 10 }, line = { medium = 2 } })
+stub("ui/size", { padding = { large = 10 }, line = { medium = 2 }, border = { thin = 1 } })
 stub("truyenviet/font_helper", { getFace = function(_, _, size) return { size = size } end })
 
 local CardList = require("truyenviet/widgets/card_list")
@@ -94,6 +95,20 @@ local grouped = menuOf({
 }, 110)
 CardList.setupItemHeights(grouped)
 check(pages(grouped) == "1|2,3", "tiêu đề thư mục không nằm một mình cuối trang: " .. pages(grouped))
+
+-- Ô bìa cao 2 dòng tên + 2 dòng phụ = 100, rộng 68: thẻ cao 122 và chữ hẹp
+-- lại còn 400 - 68 - 10 = 322.
+local thumbs = menuOf({
+    { text = "A", thumb = true },
+    { text = string.rep("x", 35), thumb = true },
+    { text = string.rep("x", 35) },
+    { text = string.rep("y", 500), detail = string.rep("z", 500), thumb = true },
+}, 500)
+CardList.setupItemHeights(thumbs)
+check(thumbs.item_table[1].height == 122, "thẻ có bìa cao ít nhất bằng bìa")
+check(thumbs.item_table[2]._card.title_lines == 2 and thumbs.item_table[3]._card.title_lines == 1,
+    "ô bìa làm chữ hẹp lại")
+check(thumbs.item_table[4].height == 22 + 3 * 30 + 2 * 20, "chữ cao hơn bìa thì theo chữ")
 
 local empty = menuOf({}, 100)
 CardList.setupItemHeights(empty)

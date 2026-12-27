@@ -1,3 +1,9 @@
+## 3.19.18 (BUILD-1423) - 2026-12-27
+
+### Improvements
+- **Kho truyện Drive** hiện ảnh bìa nhỏ bên trái mỗi bộ, ở trang chính, kết quả tìm và danh sách bộ đã full. Danh sách hiện ngay, bìa còn thiếu của trang đang xem được tải sau và giữ lại trên máy nên lần sau xem được cả khi mất mạng. Bộ chưa có bìa hiện ô trống.
+- Bìa ở đây là ảnh nhỏ máy chủ kho tạo sẵn nên được tải kể cả khi "Chế độ tải ảnh bìa" đang tắt.
+
 ## 3.19.17 (BUILD-1422) - 2026-12-27
 
 ### Improvements

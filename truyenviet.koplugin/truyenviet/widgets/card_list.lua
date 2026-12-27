@@ -2,13 +2,17 @@
 -- dòng), dòng phụ nhỏ và nhạt, ghi chú nằm bên phải tên. Menu vẫn lo lật
 -- trang, thanh tiêu đề, vuốt và phím; ở đây chỉ thay cách chia trang và cách
 -- dựng từng mục. Mục là { text, detail, mandatory | mandatory_func, ... }.
+-- Mục có thumb = true được chừa ô ảnh bìa bên trái, cover() trả về đường dẫn
+-- ảnh (nil thì để ô trống). menu:page_hook() được gọi sau mỗi lần dựng trang.
 local Blitbuffer = require("ffi/blitbuffer")
+local CenterContainer = require("ui/widget/container/centercontainer")
 local Device = require("device")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
+local ImageWidget = require("ui/widget/imagewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LineWidget = require("ui/widget/linewidget")
 local Size = require("ui/size")
@@ -62,7 +66,11 @@ local function metrics(menu)
         text_width = width - 2 * Size.padding.large,
         -- Trạng thái tải đổi trong lúc xem nên chừa sẵn chỗ cho chữ dài nhất.
         status_width = textWidth("⤓ đang tải", detail_face),
+        border = Size.border.thin,
     }
+    -- Bìa cao bằng hai dòng tên cộng hai dòng phụ, tỉ lệ như bìa truyện.
+    cached.cover_height = 2 * cached.title_line + 2 * cached.detail_line
+    cached.cover_width = math.floor(cached.cover_height * 0.68)
     menu._card_metrics = cached
     return cached
 end
@@ -92,9 +100,11 @@ local function layoutOf(item, m)
     elseif item.mandatory then
         mandatory_width = textWidth(tostring(item.mandatory), m.detail_face)
     end
-    local title_width = m.text_width - (mandatory_width > 0 and mandatory_width + m.gap or 0)
+    local text_width = m.text_width - (item.thumb and m.cover_width + m.gap or 0)
+    local title_width = text_width - (mandatory_width > 0 and mandatory_width + m.gap or 0)
     local layout = {
         metrics = m,
+        text_width = text_width,
         mandatory = item.mandatory,
         mandatory_width = mandatory_width,
         title_width = title_width,
@@ -102,10 +112,13 @@ local function layoutOf(item, m)
         detail_lines = 0,
     }
     if item.detail then
-        layout.detail_lines = countLines(item.detail, m.detail_face, false, m.text_width, CardList.max_detail_lines)
+        layout.detail_lines = countLines(item.detail, m.detail_face, false, text_width, CardList.max_detail_lines)
     end
-    layout.height = 2 * m.padding_v + m.line
-        + layout.title_lines * m.title_line + layout.detail_lines * m.detail_line
+    local body = layout.title_lines * m.title_line + layout.detail_lines * m.detail_line
+    if item.thumb then
+        body = math.max(body, m.cover_height)
+    end
+    layout.height = 2 * m.padding_v + m.line + body
     item._card = layout
     return layout
 end
@@ -131,6 +144,38 @@ function CardList.setupItemHeights(menu)
         used = used + item.height
     end
     table.insert(menu.page_items, page)
+end
+
+-- Ô bìa: ảnh nếu đã có trong cache, không thì khung trống cùng kích thước.
+local function coverWidget(item, m)
+    local width = m.cover_width - 2 * m.border
+    local height = m.cover_height - 2 * m.border
+    local image
+    local path = item.cover and item.cover()
+    if path then
+        local ok, widget = pcall(function()
+            local candidate = ImageWidget:new{
+                file = path, width = width, height = height, scale_factor = 0,
+            }
+            candidate:getSize() -- ảnh hỏng thì lỗi ở đây, không phải lúc vẽ
+            return candidate
+        end)
+        if ok then
+            image = widget
+        else
+            os.remove(path)
+        end
+    end
+    return FrameContainer:new{
+        padding = 0,
+        margin = 0,
+        bordersize = m.border,
+        color = Blitbuffer.COLOR_GRAY,
+        CenterContainer:new{
+            dimen = Geom:new{ w = width, h = height },
+            image or TextWidget:new{ text = "—", face = m.detail_face, fgcolor = Blitbuffer.COLOR_GRAY },
+        },
+    }
 end
 
 local CardItem = InputContainer:extend{
@@ -168,18 +213,27 @@ function CardItem:init()
             face = m.detail_face,
             max_width = layout.mandatory_width,
         }
-        local free = m.text_width - layout.title_width - label:getSize().w
+        local free = layout.text_width - layout.title_width - label:getSize().w
         table.insert(title_row, HorizontalSpan:new{ width = math.max(free, 0) })
         table.insert(title_row, label)
     end
 
     local column = VerticalGroup:new{ align = "left", title_row }
     if item.detail then
-        table.insert(column, textBox(item.detail, m.detail_face, false, m.text_width,
+        table.insert(column, textBox(item.detail, m.detail_face, false, layout.text_width,
             layout.detail_lines, m.detail_line, Blitbuffer.COLOR_DARK_GRAY))
     end
 
     local body_height = layout.height - m.line
+    local row = HorizontalGroup:new{
+        align = "top",
+        HorizontalSpan:new{ width = m.padding_h },
+    }
+    if item.thumb then
+        table.insert(row, coverWidget(item, m))
+        table.insert(row, HorizontalSpan:new{ width = m.gap })
+    end
+    table.insert(row, column)
     self.separator = LineWidget:new{
         dimen = Geom:new{ w = m.width, h = m.line },
         background = Blitbuffer.COLOR_GRAY,
@@ -191,11 +245,8 @@ function CardItem:init()
         VerticalGroup:new{
             align = "left",
             VerticalSpan:new{ width = m.padding_v },
-            HorizontalGroup:new{
-                HorizontalSpan:new{ width = m.padding_h },
-                column,
-            },
-            VerticalSpan:new{ width = math.max(body_height - m.padding_v - column:getSize().h, 0) },
+            row,
+            VerticalSpan:new{ width = math.max(body_height - m.padding_v - row:getSize().h, 0) },
             self.separator,
         },
     }
@@ -283,6 +334,10 @@ function CardList.updateItems(menu, select_number, no_recalculate_dimen)
         local refresh_dimen = old_dimen and old_dimen:combine(menu.dimen) or menu.dimen
         return "ui", refresh_dimen
     end)
+
+    if menu.page_hook then
+        menu:page_hook()
+    end
 end
 
 return CardList
