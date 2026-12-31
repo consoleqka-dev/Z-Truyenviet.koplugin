@@ -29,6 +29,12 @@ local cover_failed_at = 0
 
 local DriveBrowser = {}
 
+-- Lượt "Tải cả bộ" đang chạy: { key, paths } theo thứ tự tải. Tiến độ chỉ báo
+-- số file đã xong và lỗi nên file đang tải là file kế tiếp trong paths.
+local series_job
+-- Màn bộ truyện mở gần nhất, để đánh dấu lại các tập khi lượt tải cả bộ tiến.
+local series_view
+
 -- ui: các hàm giao diện của browser.lua { browser, showView, closeAndRun,
 -- withLoading, runOnline, isOnline, FloatingProgress }.
 local ui
@@ -49,9 +55,24 @@ local function jobKey(path)
     return "drive:" .. path
 end
 
+-- Vị trí của file trong lượt tải cả bộ: 1 là đang tải, lớn hơn là đang chờ,
+-- nil nếu không nằm trong lượt nào hoặc đã qua lượt.
+local function queuePosition(path)
+    local status = DownloadJob.status()
+    if not status or not series_job or status.key ~= series_job.key then
+        return nil
+    end
+    local finished = (status.downloaded or 0) + (status.failed or 0)
+    for index = finished + 1, #series_job.paths do
+        if series_job.paths[index] == path then
+            return index - finished
+        end
+    end
+end
+
 local function isDownloading(path)
     local status = DownloadJob.status()
-    return status ~= nil and status.key == jobKey(path)
+    return status ~= nil and (status.key == jobKey(path) or queuePosition(path) == 1)
 end
 
 local function refreshView(view)
@@ -230,6 +251,231 @@ local function confirmDelete(view, file, path)
     })
 end
 
+-- ============ Tải cả bộ ============
+
+local function seriesJobKey(series_name)
+    return "drive-series:" .. series_name
+end
+
+local function isSeriesDownloading(series_name)
+    local status = DownloadJob.status()
+    return status ~= nil and status.key == seriesJobKey(series_name)
+end
+
+-- Các file chưa có trên máy theo thứ tự trong danh sách, số byte còn phải tải
+-- (trừ phần đã tải dở) và tổng cỡ của chúng.
+local function missingFiles(series_name, files)
+    local missing, remaining, total = {}, 0, 0
+    for _, file in ipairs(files) do
+        local downloaded, path = DriveLibrary.isDownloaded(series_name, file)
+        if not downloaded then
+            missing[#missing + 1] = { file = file, path = path }
+            remaining = remaining + math.max(0, file.size - DriveLibrary.partialSize(path))
+            total = total + file.size
+        end
+    end
+    return missing, remaining, total
+end
+
+local function refreshSeriesView(series_name)
+    if series_view and series_view.drive_series == series_name then
+        refreshView(series_view)
+    end
+end
+
+-- Chạy trong tiến trình con. Một file lỗi thì tải tiếp file sau; lỗi ba file
+-- liền (thường là mất mạng hoặc hết chỗ) thì dừng.
+local function downloadFiles(server, series_name, missing, total_mb, report)
+    local result = { downloaded = 0, failed = 0, errors = {} }
+    local done_bytes, streak, reported = 0, 0, nil
+    local function send(bytes, always)
+        local done = math.floor((done_bytes + bytes) / MB)
+        if always or done ~= reported then
+            reported = done
+            report({ done = done, total = total_mb, downloaded = result.downloaded, failed = result.failed })
+        end
+    end
+    for _, entry in ipairs(missing) do
+        local file = entry.file
+        local ok, err = FileDownloader.download(
+            DriveLibrary.fileUrl(server, series_name, file.path), entry.path, file.size, send)
+        if ok then
+            result.downloaded = result.downloaded + 1
+            streak = 0
+        else
+            result.failed = result.failed + 1
+            streak = streak + 1
+            result.errors[#result.errors + 1] = file.name .. ": " .. tostring(err)
+        end
+        done_bytes = done_bytes + file.size
+        send(0, true)
+        if streak >= 3 then
+            break
+        end
+    end
+    return result
+end
+
+local function onSeriesDownloaded(series_name, count, result)
+    local title = DriveLibrary.splitName(series_name)
+    refreshSeriesView(series_name)
+    if result.failed == 0 then
+        local text = string.format("Đã tải xong %d tập: %s", result.downloaded, title)
+        if isReading() then
+            UIManager:show(Notification:new{ text = text })
+        else
+            -- InfoMessage rộng cố định: một dòng ngắn căn trái kèm biểu tượng trông lệch hẳn.
+            UIManager:show(InfoMessage:new{ text = text, show_icon = false, alignment = "center" })
+        end
+        return
+    end
+    local lines = {
+        string.format("Đã tải %d/%d tập: %s", result.downloaded, count, title),
+        string.format("Lỗi %d tập:", result.failed),
+    }
+    for index = 1, math.min(3, #result.errors) do
+        lines[#lines + 1] = Util.shorten(result.errors[index], 120)
+    end
+    lines[#lines + 1] = "Bấm “Tải cả bộ” lần nữa để tải các tập còn thiếu."
+    message(table.concat(lines, "\n"))
+end
+
+local function startSeriesDownload(server, series_name, files)
+    local missing, _, bytes = missingFiles(series_name, files)
+    if #missing == 0 then
+        return
+    end
+    local count = #missing
+    local total = math.max(1, math.floor(bytes / MB + 0.5))
+
+    local function downloadNow()
+        local result, err = ui.withLoading(string.format("Đang tải %d tập...", count), function()
+            return downloadFiles(server, series_name, missing, total, function() end)
+        end)
+        if not result then
+            message("Lỗi tải: " .. tostring(err))
+            return
+        end
+        onSeriesDownloaded(series_name, count, result)
+    end
+
+    if not DownloadJob.isAvailable() then
+        downloadNow()
+        return
+    end
+
+    local function progressLabel(status)
+        local finished = (status.downloaded or 0) + (status.failed or 0)
+        return string.format("⤓ tập %d/%d · %d/%d MB",
+            math.min(count, finished + 1), count, status.done or 0, total)
+    end
+    local indicator = ui.FloatingProgress:new{ text = progressLabel({}) }
+    local shown = 0
+    local function syncIndicator(status)
+        if status then
+            local finished = (status.downloaded or 0) + (status.failed or 0)
+            if finished ~= shown then
+                shown = finished
+                refreshSeriesView(series_name)
+            end
+        end
+        if not status or isReading() then
+            indicator:hide()
+            return
+        end
+        indicator:setText(progressLabel(status))
+        indicator:show()
+    end
+
+    local started = DownloadJob.start{
+        key = seriesJobKey(series_name),
+        title = DriveLibrary.splitName(series_name),
+        unit = "MB",
+        total = total,
+        progress_path = Storage:getDownloadProgressPath(),
+        task = function(report)
+            return downloadFiles(server, series_name, missing, total, report)
+        end,
+        on_poll = syncIndicator,
+        on_done = function(ok, result, err)
+            indicator:hide()
+            if err == "exit" then
+                return
+            end
+            if err == "cancelled" then
+                refreshSeriesView(series_name)
+                UIManager:show(Notification:new{ text = "Đã dừng tải, lần sau tải tiếp từ chỗ dở" })
+                return
+            end
+            if not ok or type(result) ~= "table" then
+                refreshSeriesView(series_name)
+                message("Lỗi tải cả bộ:\n" .. tostring(err))
+                return
+            end
+            onSeriesDownloaded(series_name, count, result)
+        end,
+    }
+    if not started then
+        if not ui.browser:showDownloadJobDialog() then
+            downloadNow()
+        end
+        return
+    end
+    local paths = {}
+    for index, entry in ipairs(missing) do
+        paths[index] = entry.path
+    end
+    series_job = { key = seriesJobKey(series_name), paths = paths }
+    syncIndicator(DownloadJob.status())
+    refreshSeriesView(series_name)
+end
+
+local function confirmSeriesDownload(server, series_name, files)
+    if ui.browser:showDownloadJobDialog() then
+        return
+    end
+    local missing, remaining = missingFiles(series_name, files)
+    if #missing == 0 then
+        UIManager:show(Notification:new{ text = "Cả bộ đã có trên máy" })
+        return
+    end
+    local free = DriveLibrary.freeSpace()
+    local needed = remaining + SPARE_BYTES
+    if free and free < needed then
+        message(string.format(
+            "Không đủ chỗ trống để tải cả bộ: cần %s, máy còn %s.",
+            DriveLibrary.formatSize(needed),
+            DriveLibrary.formatSize(free)
+        ))
+        return
+    end
+    local text = string.format("Tải cả bộ về máy?\n\n%s\n\nCòn %d tập, %s.",
+        DriveLibrary.splitName(series_name), #missing, DriveLibrary.formatSize(remaining))
+    if #missing < #files then
+        text = text .. string.format("\nĐã có %d tập trên máy.", #files - #missing)
+    end
+    local archives = 0
+    for _, entry in ipairs(missing) do
+        local extension = (entry.file.name:match("%.([^%.]+)$") or ""):lower()
+        if extension == "zip" or extension == "rar" then
+            archives = archives + 1
+        end
+    end
+    if archives > 0 then
+        text = text .. string.format("\n\nLưu ý: %d file nén ZIP/RAR phải giải nén trước khi đọc.", archives)
+    end
+    UIManager:show(ConfirmBox:new{
+        text = text,
+        ok_text = "Tải",
+        cancel_text = "Hủy",
+        ok_callback = function()
+            NetworkMgr:runWhenOnline(function()
+                startSeriesDownload(server, series_name, files)
+            end)
+        end,
+    })
+end
+
 -- ============ Tủ truyện ============
 
 local function notify(text)
@@ -286,6 +532,9 @@ local function fileStatus(session, file)
         if isDownloading(path) then
             return "⤓ đang tải"
         end
+        if queuePosition(path) then
+            return "chờ tải"
+        end
         local partial = DriveLibrary.partialSize(path)
         if partial > 0 then
             return string.format("tải dở %d%%", math.floor(partial * 100 / math.max(1, file.size)))
@@ -298,6 +547,20 @@ local function fileStatus(session, file)
         return downloaded and "✓ " .. read or read
     end
     return downloaded and "✓ Đã tải" or DriveLibrary.formatSize(file.size)
+end
+
+-- Nút tải bên phải mỗi tập; tập đã có trên máy thì không còn nút.
+local BUTTON_LABELS = { "⤓ Tải", "⤓ Tiếp", "⤓ …" }
+
+local function buttonLabel(session, file)
+    local downloaded, path = DriveLibrary.isDownloaded(session.series.n, file)
+    if downloaded then
+        return nil
+    end
+    if isDownloading(path) or queuePosition(path) then
+        return "⤓ …"
+    end
+    return DriveLibrary.partialSize(path) > 0 and "⤓ Tiếp" or "⤓ Tải"
 end
 
 local function continueLabel(session, file)
@@ -402,6 +665,21 @@ function DriveBrowser.showSeries(server, series, on_return, back, page)
         refreshView(view)
     end
     items[1] = shelf_item
+    if #session.files > 1 then
+        items[2] = {
+            text = "⤓ Tải cả bộ về máy",
+            mandatory_func = function()
+                if isSeriesDownloading(series.n) then
+                    return "⤓ đang tải"
+                end
+                local missing, remaining = missingFiles(series.n, session.files)
+                return #missing == 0 and "✓ Đã tải" or DriveLibrary.formatSize(remaining)
+            end,
+            callback = function()
+                confirmSeriesDownload(server, series.n, session.files)
+            end,
+        }
+    end
     local continue_file = DriveReader.continueFile(session)
     if continue_file then
         table.insert(items, 1, {
@@ -428,6 +706,20 @@ function DriveBrowser.showSeries(server, series, on_return, back, page)
             mandatory_func = function()
                 return fileStatus(session, entry)
             end,
+            button = {
+                labels = BUTTON_LABELS,
+                text_func = function()
+                    return buttonLabel(session, entry)
+                end,
+                callback = function()
+                    local _, path = DriveLibrary.isDownloaded(series.n, entry)
+                    if isDownloading(path) or queuePosition(path) then
+                        ui.browser:showDownloadJobDialog()
+                    else
+                        confirmDownload(view, server, series, entry, path)
+                    end
+                end,
+            },
             callback = function()
                 local downloaded, path = DriveLibrary.isDownloaded(series.n, entry)
                 if isDownloading(path) then
@@ -449,6 +741,7 @@ function DriveBrowser.showSeries(server, series, on_return, back, page)
     view = ui.showCardView(string.format("%s (%d file)", Util.shorten(title, 28), #session.files), items, on_return)
     view.drive_series = series.n
     view.drive_session = session
+    series_view = view
     return restorePage(view, page)
 end
 

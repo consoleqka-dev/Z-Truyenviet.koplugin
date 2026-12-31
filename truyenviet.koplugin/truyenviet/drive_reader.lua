@@ -175,7 +175,7 @@ openPage = function(session, file, page, network_checked)
         elseif err ~= "cancelled" then
             Debug.write("[Drive] Lỗi lấy trang: " .. tostring(err))
             message("Không lấy được trang.\n\n" .. tostring(err)
-                .. "\n\nCó thể giữ vào tập trong danh sách để tải cả tập về máy.")
+                .. "\n\nCó thể bấm nút “⤓ Tải” cạnh tập để tải cả tập về máy.")
         end
     end)
 end

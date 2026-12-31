@@ -3368,7 +3368,8 @@ function Browser:showDownloadJobDialog()
         ),
     }
     if (status.failed or 0) > 0 then
-        table.insert(lines, string.format("Lỗi %d chương.", status.failed))
+        -- Đơn vị "MB" là việc tải file (Kho Drive): đếm lỗi theo file.
+        table.insert(lines, string.format("Lỗi %d %s.", status.failed, status.unit == "MB" and "file" or "chương"))
     end
     if (status.resting_until or 0) > 0 then
         table.insert(lines, string.format(

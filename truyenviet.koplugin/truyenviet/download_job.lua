@@ -350,6 +350,7 @@ function DownloadJob.start(opts)
         end
         local progress = readProgress(job.progress_path)
         if progress and (progress.done ~= job.progress.done
+            or progress.downloaded ~= job.progress.downloaded
             or progress.failed ~= job.progress.failed
             or progress.resting_until ~= job.progress.resting_until)
         then

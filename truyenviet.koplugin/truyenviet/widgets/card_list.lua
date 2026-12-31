@@ -4,6 +4,9 @@
 -- dựng từng mục. Mục là { text, detail, mandatory | mandatory_func, ... }.
 -- Mục có thumb = true được chừa ô ảnh bìa bên trái, cover() trả về đường dẫn
 -- ảnh (nil thì để ô trống). menu:page_hook() được gọi sau mỗi lần dựng trang.
+-- Mục có button = { labels, text_func, callback } được chừa một nút bên phải:
+-- chỗ đủ cho nhãn dài nhất trong labels, text_func() trả nil thì không vẽ nút.
+-- Chạm vào cột nút gọi button.callback, chạm chỗ khác vẫn là chọn mục.
 local Blitbuffer = require("ffi/blitbuffer")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local Device = require("device")
@@ -100,13 +103,21 @@ local function layoutOf(item, m)
     elseif item.mandatory then
         mandatory_width = textWidth(tostring(item.mandatory), m.detail_face)
     end
+    local button_width = 0
+    if item.button then
+        for _, label in ipairs(item.button.labels) do
+            button_width = math.max(button_width, textWidth(label, m.detail_face) + 2 * m.padding_h)
+        end
+    end
     local text_width = m.text_width - (item.thumb and m.cover_width + m.gap or 0)
+        - (button_width > 0 and button_width + m.gap or 0)
     local title_width = text_width - (mandatory_width > 0 and mandatory_width + m.gap or 0)
     local layout = {
         metrics = m,
         text_width = text_width,
         mandatory = item.mandatory,
         mandatory_width = mandatory_width,
+        button_width = button_width,
         title_width = title_width,
         title_lines = countLines(item.text, m.title_face, true, title_width, CardList.max_title_lines),
         detail_lines = 0,
@@ -117,6 +128,9 @@ local function layoutOf(item, m)
     local body = layout.title_lines * m.title_line + layout.detail_lines * m.detail_line
     if item.thumb then
         body = math.max(body, m.cover_height)
+    end
+    if item.button then
+        body = math.max(body, m.title_line + m.padding_v)
     end
     layout.height = 2 * m.padding_v + m.line + body
     item._card = layout
@@ -178,6 +192,19 @@ local function coverWidget(item, m)
     }
 end
 
+local function buttonWidget(label, width, m)
+    return FrameContainer:new{
+        padding = 0,
+        margin = 0,
+        bordersize = m.border,
+        radius = Size.radius.button,
+        CenterContainer:new{
+            dimen = Geom:new{ w = width - 2 * m.border, h = m.title_line + m.padding_v - 2 * m.border },
+            TextWidget:new{ text = label, face = m.detail_face },
+        },
+    }
+end
+
 local CardItem = InputContainer:extend{
     entry = nil,
     menu = nil,
@@ -206,6 +233,7 @@ function CardItem:init()
         textBox(item.text, m.title_face, true, layout.title_width, layout.title_lines, m.title_line,
             item.dim and Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_BLACK),
     }
+    local button_label = item.button and item.button.text_func()
     local mandatory = item.mandatory_func and item.mandatory_func() or item.mandatory
     if mandatory then
         local label = TextWidget:new{
@@ -214,6 +242,10 @@ function CardItem:init()
             max_width = layout.mandatory_width,
         }
         local free = layout.text_width - layout.title_width - label:getSize().w
+        -- Không vẽ nút thì ghi chú lấp chỗ chừa cho nút, sát mép phải như mục khác.
+        if item.button and not button_label then
+            free = free + layout.button_width + m.gap
+        end
         table.insert(title_row, HorizontalSpan:new{ width = math.max(free, 0) })
         table.insert(title_row, label)
     end
@@ -234,6 +266,14 @@ function CardItem:init()
         table.insert(row, HorizontalSpan:new{ width = m.gap })
     end
     table.insert(row, column)
+    self.button_zone = nil
+    if button_label then
+        local free = layout.text_width - column:getSize().w
+        table.insert(row, HorizontalSpan:new{ width = math.max(free, 0) + m.gap })
+        table.insert(row, buttonWidget(button_label, layout.button_width, m))
+        -- Cả cột bên phải, cao bằng thẻ: nút vẽ nhỏ nhưng dễ chạm trúng.
+        self.button_zone = layout.button_width + m.padding_h + math.floor(m.gap / 2)
+    end
     self.separator = LineWidget:new{
         dimen = Geom:new{ w = m.width, h = m.line },
         background = Blitbuffer.COLOR_GRAY,
@@ -294,7 +334,13 @@ function CardItem:flashThen(action)
     return true
 end
 
-function CardItem:onTapSelect()
+function CardItem:onTapSelect(_, ges)
+    local pos = ges and ges.pos
+    if self.button_zone and pos and pos.x >= self.dimen.x + self.dimen.w - self.button_zone then
+        return self:flashThen(function()
+            self.entry.button.callback()
+        end)
+    end
     return self:flashThen(function()
         self.menu:onMenuSelect(self.entry)
     end)
@@ -339,5 +385,7 @@ function CardList.updateItems(menu, select_number, no_recalculate_dimen)
         menu:page_hook()
     end
 end
+
+CardList.CardItem = CardItem
 
 return CardList

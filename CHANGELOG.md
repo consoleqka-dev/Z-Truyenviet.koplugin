@@ -1,3 +1,11 @@
+## 3.19.22 (BUILD-1427) - 2026-12-31
+
+- Kho Drive: mỗi tập trong màn bộ truyện có nút "⤓ Tải" ở bên phải ("⤓ Tiếp"
+  nếu đang tải dở). Chạm vào tên tập vẫn đọc thẳng như cũ.
+- Kho Drive: thêm mục "⤓ Tải cả bộ về máy". Các tập còn thiếu được tải lần lượt
+  trong nền; hủy giữa chừng hay rớt mạng thì bấm lại để tải tiếp.
+- Kho Drive: chữ "✓ Đã tải" nằm sát mép phải, thông báo tải xong cả bộ căn giữa.
+
 ## 3.19.21 (BUILD-1426) - 2026-12-31
 
 ### Bug Fixes

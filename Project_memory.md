@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.21` (`BUILD-1426`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.22` (`BUILD-1427`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -444,6 +444,14 @@ flowchart TD
 - **Nguyên nhân:** trang không còn khối `works-chapter-item`, parser rơi về nhánh quét mọi liên kết chứa slug truyện. Gộp trùng theo URL giữ lại nút "Đọc từ đầu" và bỏ mất chương 1 thật.
 - **Cách sửa:** đọc liên kết trong các khối `item-name`; chỉ 100 chương mới nhất có class `chapter-name`, nên không lọc theo class đó. Bỏ URL có "?" và URL của chính truyện.
 - **Bài học:** kiểm tra parser trên trang thật của cả bộ dài (hơn 100 chương), không chỉ trên fixture. Bản sửa đầu chỉ ra 100/410 chương.
+
+### 4.62. Nút tải trên màn bộ truyện của Kho Drive (BUILD-1427)
+
+- **Nguyên nhân:** từ bản đọc thẳng (BUILD-1424), chạm vào tập là đọc luôn, còn tải về nằm trong menu nhấn giữ nên người dùng không tìm thấy.
+- **Cách sửa:** mục của `CardListView` nhận `button = { labels, text_func, callback }`, `CardItem:onTapSelect` xét vị trí chạm để tách cột nút với phần còn lại. "Tải cả bộ" là một `DownloadJob` duy nhất tải lần lượt các file còn thiếu; lỗi ba file liền thì dừng.
+- **File đang tải:** file tiến độ chỉ mang vài con số nên tiến trình chính suy ra file hiện tại từ `downloaded + failed` và danh sách đường dẫn đã xếp sẵn.
+- **Bài học:** tính năng chỉ có trong menu nhấn giữ thì coi như không có; thao tác chính cần một nút nhìn thấy được.
+- **Căn lề:** mục chừa chỗ nút nhưng `text_func()` trả nil thì ghi chú phải lấp cả chỗ đó, không thì lơ lửng giữa hàng. `InfoMessage` của KOReader rộng cố định 2/3 màn hình, thông báo một dòng nên dùng `alignment = "center"`, `show_icon = false`.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 
