@@ -1,1 +1,1 @@
-return "3.19.22 (BUILD-1427)"
+return "3.19.23 (BUILD-1428)"

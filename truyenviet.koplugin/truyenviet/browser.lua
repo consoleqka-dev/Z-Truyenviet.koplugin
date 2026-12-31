@@ -1227,7 +1227,7 @@ function Browser:showSourceSectionsMenu(source, on_return_callback)
         },
         {
             text = "⌕ Tìm Kiếm Trên " .. source.name,
-            available = true,
+            available = type(source.search) == "function",
             callback = function()
                 closeAndRun(view, function()
                     self:showSearchDialog(source, function()
@@ -1500,9 +1500,9 @@ function Browser:browseSource(source, genre, local_page, on_return_callback)
                     ),
                     server_page = local_page,
                     server_total_pages = local_total_pages,
-                    on_search = function(return_to_listing, parent_view)
+                    on_search = type(source.search) == "function" and function(return_to_listing, parent_view)
                         self:showSearchDialog(source, return_to_listing, parent_view)
-                    end,
+                    end or nil,
                     on_genres = function(return_to_listing)
                         self:showGenreMenu(
                             source,

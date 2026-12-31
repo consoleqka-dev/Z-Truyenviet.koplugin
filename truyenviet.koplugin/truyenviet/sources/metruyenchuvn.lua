@@ -391,7 +391,9 @@ function Source:getStoryPage(story, page)
             json_str = normalizeHtml(json_str)
             local found_count = 0
             for chap_url, chap_title in json_str:gmatch('<a[^>]+href=[\'"]([^\'"]+)[\'"][^>]*>([%s%S]-)</a>') do
-                if not seen[chap_url] then
+                -- Nút phân trang («Đầu, ‹, số trang) cũng là thẻ a trong cùng khối HTML.
+                local is_pager = chap_url:find("^javascript:") or chap_url:find("^#")
+                if not is_pager and not seen[chap_url] then
                     seen[chap_url] = true
                     found_count = found_count + 1
                     local full_chap_url = Util.absoluteUrl(self.base_url, chap_url)
@@ -444,6 +446,10 @@ function Source:getChapter(chapter)
     if not html then return nil, err end
 
     html = normalizeHtml(html)
+    -- Trang giấu nội dung sau bước lấy mã quảng cáo, không có chữ nào trong HTML.
+    if html:find('id="formcode"', 1, true) then
+        return nil, "MeTruyenChuVN khóa chương này bằng mã quảng cáo. Hãy đọc trên trình duyệt hoặc chọn nguồn khác."
+    end
     local title = html:match('<h2[^>]*class="[^"]*current%-chapter[^"]*"[^>]*>([%s%S]-)</h2>')
         or html:match('<h1[^>]*>([^<]+)</h1>')
         or chapter.title

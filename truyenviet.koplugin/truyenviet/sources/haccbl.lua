@@ -398,8 +398,33 @@ function Source:getStoryPage(story, page)
     return self:parseStoryPage(html, story, page)
 end
 
+local function base64_decode(data)
+    local b = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    data = string.gsub(data, '[^'..b..'=]', '')
+    return (data:gsub('.', function(x)
+        if (x == '=') then return '' end
+        local r,f='',(b:find(x)-1)
+        for i=6,1,-1 do r=r..(f%2^i-f%2^(i-1)>0 and '1' or '0') end
+        return r;
+    end):gsub('%d%d%d?%d?%d?%d?%d?%d?', function(x)
+        if (#x ~= 8) then return '' end
+        local c=0
+        for i=1,8 do c=c+(x:sub(i,i)=='1' and 2^(8-i) or 0) end
+        return string.char(c)
+    end))
+end
+
+-- Trang đổi script nội tuyến thành data URL base64; mở ra để tìm được dữ liệu chương.
+local function inlineDataScripts(html)
+    return (html:gsub('<script[^>]-src="data:text/javascript;base64,([A-Za-z0-9+/=]+)"[^>]*>%s*</script>',
+        function(encoded)
+            return "<script>" .. base64_decode(encoded) .. "</script>"
+        end))
+end
+
 function Source:parseChapter(html, chapter)
     local images = {}
+    html = inlineDataScripts(html)
 
     local content = html:match(
         '<div[^>]-id="chapter%-content"[^>]*>([%s%S]-)</div>%s*<div[^>]-class="[^"]*init%-ad after%-content'
@@ -544,22 +569,6 @@ function Source:parseChapter(html, chapter)
                 local function hex2bin(hexstr)
                     return (hexstr:gsub('..', function(cc)
                         return string.char(tonumber(cc, 16))
-                    end))
-                end
-
-                local function base64_decode(data)
-                    local b = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-                    data = string.gsub(data, '[^'..b..'=]', '')
-                    return (data:gsub('.', function(x)
-                        if (x == '=') then return '' end
-                        local r,f='',(b:find(x)-1)
-                        for i=6,1,-1 do r=r..(f%2^i-f%2^(i-1)>0 and '1' or '0') end
-                        return r;
-                    end):gsub('%d%d%d?%d?%d?%d?%d?%d?', function(x)
-                        if (#x ~= 8) then return '' end
-                        local c=0
-                        for i=1,8 do c=c+(x:sub(i,i)=='1' and 2^(8-i) or 0) end
-                        return string.char(c)
                     end))
                 end
 

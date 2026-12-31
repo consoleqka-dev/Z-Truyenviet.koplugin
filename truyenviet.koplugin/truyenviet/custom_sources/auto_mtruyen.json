@@ -9,6 +9,10 @@
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Referer": "https://mtruyen.net/"
   },
+  "page_param": "page",
+  "hot": { "path": "/tat-ca?sort=views" },
+  "updating": { "path": "/tat-ca?sort=updated" },
+  "completed": { "path": "/tat-ca?status=completed" },
   "search": {
     "path": "/tim-kiem?q={query}",
     "item_marker": "<a class=\"group block ",
@@ -19,13 +23,16 @@
     "completed_pattern": "<span>Hoàn thành</span><span>[%d%.,]+<!%-%- %-%-> chương"
   },
   "story_details": {
-    "description_pattern": "<div[^>]-class=\"[^\"]*desc[^\"]*\"[^>]*>([%s%S]-)</div>",
-    "author_pattern": "author",
-    "status_pattern": "status"
+    "description_pattern": "<div[^>]-class=\"[^\"]*prose[^\"]*\"[^>]*>([%s%S]-)</div>",
+    "author_pattern": "<span>Tác giả:</span><span[^>]*>([^<]*)</span>",
+    "status_pattern": "Trạng thái: ([^%.\"<\\]+)%."
   },
   "story_page": {
-    "chapter_item_pattern": "<a[^>]+href=\"([^\"]*/chuong%-[^\"]*)\"[^>]*>([%s%S]-)</a>",
-    "total_pages_pattern": "trang%-(%d+)"
+    "chapter_item_pattern": "<a class=\"flex items%-center justify%-between[^\"]*\" href=\"([^\"]*/chuong%-[^\"]*)\"[^>]*><span class=\"truncate\">([%s%S]-)</span>",
+    "chapter_order": "asc",
+    "page_query": "cs=asc&cp={page}",
+    "total_chapters_pattern": "totalChapters[^%d]+(%d+)",
+    "chapters_per_page_pattern": "chaptersPerPage[^%d]+(%d+)"
   },
   "chapter": {
     "title_pattern": "<h[12][^>]*>([%s%S]-)</h[12]>",

@@ -189,6 +189,26 @@ end
 
 -- Akay uses separate anchors for image and title in several listings. Merge
 -- all information for the same canonical URL before emitting a story.
+-- Ảnh bìa tải lười: `src` chỉ là ảnh giữ chỗ 1×1 dạng data URI, địa chỉ thật
+-- nằm ở `data-media-src(set)` / `srcset`. Ưu tiên bản mobile vì nhẹ hơn.
+local COVER_PATTERNS = {
+    'data%-media%-srcset%s*=%s*"([^"%s,]+)',
+    '<source[^>]-%ssrcset%s*=%s*"([^"%s,]+)',
+    'data%-media%-src%s*=%s*"([^"]+)"',
+    'data%-src%s*=%s*"([^"]+)"',
+    "data%-src%s*=%s*'([^']+)'",
+    '%ssrc%s*=%s*"([^"]+)"',
+    "%ssrc%s*=%s*'([^']+)'",
+}
+
+local function coverFromBody(body)
+    for _, pattern in ipairs(COVER_PATTERNS) do
+        for url in body:gmatch(pattern) do
+            if not url:find("^data:") then return url end
+        end
+    end
+end
+
 local function parseStoryAnchors(source, html)
     local entries = {}
     local ordered_urls = {}
@@ -211,10 +231,7 @@ local function parseStoryAnchors(source, html)
                 ordered_urls[#ordered_urls + 1] = url
             end
 
-            local cover = body:match('data%-src%s*=%s*"([^"]+)"')
-                or body:match("data%-src%s*=%s*'([^']+)'")
-                or body:match('src%s*=%s*"([^"]+)"')
-                or body:match("src%s*=%s*'([^']+)'")
+            local cover = coverFromBody(body)
             if cover and not entry.cover_url then
                 entry.cover_url = Util.absoluteUrl(source.base_url, cover)
             end

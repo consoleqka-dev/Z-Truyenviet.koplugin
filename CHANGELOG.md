@@ -1,3 +1,16 @@
+## 3.19.23 (BUILD-1428) - 2026-12-31
+
+### Bug Fixes
+- **TruyenQQ:** các mục Hot, Đang Ra, Hoàn Thành và lọc thể loại hiện lại truyện.
+- **XTruyen:** danh sách, tìm kiếm và mục lục đọc theo giao diện mới. Trang này đã mã hóa nội dung chương nên chỉ đọc được bằng trình duyệt.
+- **MTruyen:** đủ chương và đúng thứ tự.
+- **MeTruyenVN:** truyện có đường dẫn chương kiểu "-end", "-part-1" không còn báo 0 chương.
+- **MeTruyenChuVN:** bỏ các dòng phân trang lẫn trong mục lục; chương bị khóa bằng mã quảng cáo được báo rõ.
+- **HaccBL:** đọc lại được danh sách ảnh của chương sau khi trang đổi cách nhúng dữ liệu.
+- **AkayTruyen:** hiện lại ảnh bìa.
+- **Cbunu, TruyenDich:** tên chương gọn và đúng hơn.
+- **TruyenC:** bỏ mục Tìm Kiếm vì trang không có tìm kiếm (trước đây luôn trả về truyện ở trang chủ).
+
 ## 3.19.22 (BUILD-1427) - 2026-12-31
 
 - Kho Drive: mỗi tập trong màn bộ truyện có nút "⤓ Tải" ở bên phải ("⤓ Tiếp"

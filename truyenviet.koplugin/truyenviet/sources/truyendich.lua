@@ -188,7 +188,8 @@ function Source:parseStoryPage(html, story, page)
     for anchor_attrs, anchor_html in chapter_html:gmatch("<a([^>]*)>([%s%S]-)</a>") do
         local href = Util.getAttribute(anchor_attrs, "href")
         if href and href:find("/chuong-", 1, true) and href:find(slug, 1, true) then
-            local title = Util.stripTags(anchor_html)
+            -- Số và tên chương nằm ở hai thẻ khối nên còn xuống dòng ở giữa.
+            local title = Util.trim((Util.stripTags(anchor_html):gsub("%s+", " ")))
             table.insert(chapters, {
                 title = title ~= "" and title or Util.getAttribute(anchor_attrs, "title"),
                 url = Util.absoluteUrl(self.base_url, href),

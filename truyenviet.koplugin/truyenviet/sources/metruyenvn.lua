@@ -222,20 +222,34 @@ function Source:getStoryPage(story, page)
     local chapters = {}
     local seen = {}
     
+    local function addChapter(href, inner_html)
+        if seen[href] then return end
+        seen[href] = true
+        local title = inner_html:match('<span class="hidden%-sm hidden%-xs">(.-)</span>')
+        if not title then title = inner_html end
+        title = Util.trim(Util.stripTags(title))
+        table.insert(chapters, 1, {
+            title = title,
+            url = href,
+            source_id = self.id,
+            story_url = story.url,
+            kind = self.kind,
+        })
+    end
+
+    -- Bảng chương là nguồn chính: link chương không phải lúc nào cũng là /chuong-N/.
+    local table_start = html:find("chapter-table", 1, true)
+    local chapter_table = table_start and html:sub(table_start):match("^(.-)</table>")
+    if chapter_table then
+        for href, inner_html in chapter_table:gmatch('<a class="text%-capitalize" href="(https?://metruyenvn%.org/[^"]+)"[^>]*>([%s%S]-)</a>') do
+            addChapter(href, inner_html)
+        end
+    end
+
     -- Chapter format: <a href="https://metruyenvn.org/chuong-123/">...</a>
-    for href, inner_html in html:gmatch('<a[^>]+href="(https?://metruyenvn%.org/chuong%-[^"]+)"[^>]*>([%s%S]-)</a>') do
-        if not seen[href] then
-            seen[href] = true
-            local title = inner_html:match('<span class="hidden%-sm hidden%-xs">(.-)</span>')
-            if not title then title = inner_html end
-            title = Util.trim(Util.stripTags(title))
-            table.insert(chapters, 1, {
-                title = title,
-                url = href,
-                source_id = self.id,
-                story_url = story.url,
-                kind = self.kind,
-            })
+    if #chapters == 0 then
+        for href, inner_html in html:gmatch('<a[^>]+href="(https?://metruyenvn%.org/chuong%-[^"]+)"[^>]*>([%s%S]-)</a>') do
+            addChapter(href, inner_html)
         end
     end
     

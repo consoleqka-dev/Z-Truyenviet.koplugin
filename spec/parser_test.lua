@@ -458,6 +458,15 @@ local hacc_payload, hacc_err = Haccbl:parseChapter([[
 assertEqual(nil, hacc_payload, "Haccbl encrypted chapter is not guessed")
 assertContains(hacc_err, "mã hóa", "Haccbl encrypted chapter error")
 
+-- Trang nhúng script dưới dạng data URL base64.
+local hacc_data_payload, hacc_data_err = Haccbl:parseChapter([[
+  <div id="chapter-content">
+    <script type="litespeed/javascript" src="data:text/javascript;base64,dmFyIEluaXRNYW5nYUVuY3J5cHRlZENoYXB0ZXIgPSB7ImNpcGhlcnRleHQiOiJhYmMifTs=" defer></script>
+  </div>
+]], hacc_page.chapters[1])
+assertEqual(nil, hacc_data_payload, "Haccbl reads the encrypted payload inside a data script")
+assertContains(hacc_data_err, "mã hóa", "Haccbl data script is recognised as encrypted")
+
 local ranked = SearchService:search("pham nhan", {
     {
         id = "one",
@@ -493,5 +502,27 @@ assertEqual(
     SourceRegistry:get("truyenfull").base_url,
     "Registry restores default base URL"
 )
+
+local dich_page = TruyenDich:parseStoryPage([[
+    <h2>Danh sách chương</h2>
+    <a href="/doc-truyen/tien-y/chuong-50"><div><span>50</span></div><div>Còn Giả Vờ?</div></a>
+]], { url = "https://truyendich.me/doc-truyen/tien-y" }, 1)
+assertEqual("50 Còn Giả Vờ?", dich_page.chapters[1].title, "TruyenDich chapter title stays on one line")
+
+local cbunu_page = Cbunu:parseStoryPage([[
+    <a href="https://cucbongunu.com/truyen-tranh/demo-396-chap-1.html"><span>Từ đầu</span></a>
+    <a href="https://cucbongunu.com/truyen-tranh/demo-396-chap-2.html"><span>Mới nhất</span></a>
+    <div class="cb-chapter-list">
+      <a class="cb-chapter-row" data-chapter-order="2"
+         href="https://cucbongunu.com/truyen-tranh/demo-396-chap-2.html" title="Chương 2">
+        <span class="cb-chapter-thumb__fallback" hidden>Thumbnail<br>chap</span>
+        <span class="cb-chapter-meta"><strong>Chương 2 - END</strong></span></a>
+      <a class="cb-chapter-row" href="https://cucbongunu.com/truyen-tranh/demo-396-chap-1.html" title="Chương 1">
+        <span class="cb-chapter-thumb__fallback" hidden>Thumbnail<br>chap</span></a>
+    </div>
+]], { url = "https://cucbongunu.com/truyen-tranh/demo-396" })
+assertEqual(2, #cbunu_page.chapters, "Cbunu reads only the chapter rows")
+assertEqual("Chương 2 - END", cbunu_page.chapters[1].title, "Cbunu chapter title skips the latest button")
+assertEqual("Chương 1", cbunu_page.chapters[2].title, "Cbunu falls back to the link title")
 
 print(string.format("Parser tests passed: %d assertions", tests_run))

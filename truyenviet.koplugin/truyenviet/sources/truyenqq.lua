@@ -252,6 +252,12 @@ function Source:parseListing(html, page)
         end
     end
 
+    -- Giao diện mới (12/2026) không còn lưới list_grid: danh sách dùng cùng
+    -- khung class="listing" với trang tìm kiếm. Tên miền cũ vẫn dùng lưới.
+    if #stories == 0 then
+        stories = self:parseSearchPage(html)
+    end
+
     return {
         stories = Util.uniqueBy(stories, "url"),
         genres = Util.parseGenres(html, self.base_url),
@@ -260,32 +266,44 @@ function Source:parseListing(html, page)
     }
 end
 
-function Source:getCompleted(page)
-    page = page or 1
-    local url = self.base_url .. "/truyen-hoan-thanh"
+-- Các trang danh sách phân trang bằng ?page=N.
+function Source:fetchListing(url, page)
     if page > 1 then
-        url = url .. "/trang-" .. page .. "?status=2"
+        url = url .. "?page=" .. page
     end
     local html, err = Http:get(url, requestHeaders(), { force_luasec = true })
     if not html then
         return nil, err
     end
-    local result = self:parseListing(html, page)
-    result.title = "Truyện đã hoàn thành"
+    return self:parseListing(html, page)
+end
+
+function Source:getSection(path, title, page)
+    local result, err = self:fetchListing(self.base_url .. path, page or 1)
+    if not result then
+        return nil, err
+    end
+    result.title = title
     return result
 end
 
+function Source:getHot(page)
+    return self:getSection("/truyen-hot", "Truyện hot", page)
+end
+
+function Source:getUpdating(page)
+    return self:getSection("/truyen-moi", "Truyện mới cập nhật", page)
+end
+
+function Source:getCompleted(page)
+    return self:getSection("/truyen-full", "Truyện đã hoàn thành", page)
+end
+
 function Source:getGenre(genre, page)
-    page = page or 1
-    local url = genre.url:gsub("/+$", "")
-    if page > 1 then
-        url = url .. "/trang-" .. page
-    end
-    local html, err = Http:get(url, requestHeaders(), { force_luasec = true })
-    if not html then
+    local result, err = self:fetchListing((genre.url:gsub("/+$", "")), page or 1)
+    if not result then
         return nil, err
     end
-    local result = self:parseListing(html, page)
     result.title = genre.name
     result.genre = genre
     return result

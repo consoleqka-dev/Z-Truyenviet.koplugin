@@ -177,9 +177,11 @@ local function sectionTexts(source)
     return table.concat(texts, "|")
 end
 local function noop() end
-local search_only = sectionTexts({ name = "A" })
+local search_only = sectionTexts({ name = "A", search = noop })
 check(search_only == "⌕ Tìm Kiếm Trên A", "source without listings only offers search")
-local full = sectionTexts({ name = "A", getHot = noop, getCompleted = noop,
+check(not sectionTexts({ name = "A", getHot = noop }):find("Tìm Kiếm", 1, true),
+    "source without search has no search section")
+local full = sectionTexts({ name = "A", search = noop, getHot = noop, getCompleted = noop,
     getUpdating = noop, getGenre = noop, getGenresList = noop })
 check(select(2, full:gsub("|", "")) == 4, "source with every listing offers all sections")
 check(not sectionTexts({ name = "A", getCompleted = noop }):find("Thể Loại", 1, true),

@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.22` (`BUILD-1427`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.23` (`BUILD-1428`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -452,6 +452,13 @@ flowchart TD
 - **File đang tải:** file tiến độ chỉ mang vài con số nên tiến trình chính suy ra file hiện tại từ `downloaded + failed` và danh sách đường dẫn đã xếp sẵn.
 - **Bài học:** tính năng chỉ có trong menu nhấn giữ thì coi như không có; thao tác chính cần một nút nhìn thấy được.
 - **Căn lề:** mục chừa chỗ nút nhưng `text_func()` trả nil thì ghi chú phải lấp cả chỗ đó, không thì lơ lửng giữa hàng. `InfoMessage` của KOReader rộng cố định 2/3 màn hình, thông báo một dòng nên dùng `alignment = "center"`, `show_icon = false`.
+
+### 4.63. Nhiều trang truyện đổi giao diện cùng lúc (BUILD-1428)
+
+- **Nguyên nhân:** rà trực tiếp toàn bộ nguồn thì thấy lỗi "im lặng": mã không báo lỗi nhưng trả danh sách rỗng, thiếu chương, hoặc lấy nhầm link (XTruyen, MTruyen, TruyenQQ, MeTruyenVN, MeTruyenChuVN, HaccBL, AkayTruyen, TruyenC). HaccBL nhúng script dưới dạng `data:text/javascript;base64`; MeTruyenVN đặt tên chương không theo mẫu `/chuong-`.
+- **Cách sửa:** đọc theo cấu trúc mới (bảng chương, giải base64 trước khi tìm dữ liệu); nguồn không làm được việc gì thì không khai báo hàm đó (TruyenC không có `search`, menu tự ẩn mục Tìm Kiếm).
+- **Không sửa được:** AZTruyen và GiaTocVuongTai bị Cloudflare chặn, StoryAClick không bắt tay TLS được, TVE4U cần đăng nhập, nội dung chương XTruyen bị mã hóa.
+- **Bài học:** unit test với HTML mẫu cũ vẫn xanh khi trang đã đổi. Muốn biết nguồn còn sống phải gọi trang thật và kiểm đủ chuỗi: danh sách, tìm, mục lục, nội dung chương, ảnh.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

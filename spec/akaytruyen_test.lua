@@ -432,4 +432,24 @@ local found = assert(AkayTruyen:search("tiên"))
 assertEqual(true, requested_urls[1]:find("key_word=", 1, true) ~= nil, "searches with the key_word parameter")
 assertEqual(3, #found, "search returns parsed items")
 
+local lazy = AkayTruyen:parseSearch([[
+<a href="https://akaytruyen.com/truyen/bia-luoi" class="d-block">
+  <picture data-surface-deferred>
+    <source media="(max-width: 991.98px)" data-media-srcset="https://akaytruyen.com/storage/a/cover-list-mobile.webp">
+    <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Bìa Lười"
+      data-media-src="https://akaytruyen.com/storage/a/cover-list-desktop.webp">
+  </picture>
+</a>
+<a href="https://akaytruyen.com/truyen/bia-thuong" class="d-block">
+  <picture>
+    <source media="(max-width: 991.98px)" srcset="https://akaytruyen.com/storage/b/cover-list-mobile.webp">
+    <img src="https://akaytruyen.com/storage/b/cover-list-desktop.webp" alt="Bìa Thường">
+  </picture>
+</a>
+<a href="https://akaytruyen.com/truyen/khong-bia"><img src="data:image/gif;base64,R0lGODlh" alt="Không Bìa"></a>
+]])
+assertEqual("https://akaytruyen.com/storage/a/cover-list-mobile.webp", lazy[1].cover_url, "reads the lazy cover, not the placeholder")
+assertEqual("https://akaytruyen.com/storage/b/cover-list-mobile.webp", lazy[2].cover_url, "prefers the lighter mobile cover")
+assertEqual(nil, lazy[3].cover_url, "placeholder data URI is not a cover")
+
 print(string.format("AkayTruyen tests passed: %d assertions", assertions))

@@ -2,12 +2,26 @@ local Http = require("truyenviet/http_client")
 local Util = require("truyenviet/helpers")
 local ko_util = require("util")
 
+-- Danh sách, tìm kiếm và trang truyện đọc HTML; mục lục lấy từ API JSON của
+-- trang (/api/web/chapters) theo đúng các nhóm chương trang truyện khai báo.
+--
+-- Nội dung chương được trang mã hoá: HTML chỉ có vài đoạn xem trước, phần đầy
+-- đủ do một script làm rối giải mã trong trình duyệt. Plugin không tìm cách
+-- vượt lớp này: getChapter() chỉ trả thông báo kèm đường dẫn để mở bằng trình
+-- duyệt.
+
 local Source = {
-    id = "xtruyen",
-    name = "XTruyen",
-    kind = "text",
-    base_url = "https://xtruyen.vn",
+    id          = "xtruyen",
+    name        = "XTruyen",
+    kind        = "text",
+    base_url    = "https://xtruyen.vn",
+    -- Mục lục không có nút tải.
+    browse_only = true,
 }
+
+-- story.url -> { post_id, slug, groups }, để lật trang mục lục không phải tải
+-- lại trang truyện.
+local chapter_indexes = {}
 
 function Source:getCoverHeaders()
     return {
@@ -16,27 +30,26 @@ function Source:getCoverHeaders()
     }
 end
 
-function Source:parseSearch(html)
+function Source:parseStoryList(html)
     local stories = {}
-    for block in html:gmatch('<div class="popular%-item%-wrap">.-</div>%s*</div>') do
-        local href = block:match('<h5 class="widget%-title"[^>]*>.-<a[^>]-href="([^"]+)"')
-        local title = block:match('<h5 class="widget%-title"[^>]*>.-<a[^>]*>([^<]+)</a>')
-        local cover = block:match('<img[^>]-src="([^"]+)"')
-        
+    for block in tostring(html or ""):gmatch('<article class="xt%-archive%-item">(.-)</article>') do
+        -- Thuộc tính title của ảnh là tên gọn; tiêu đề h3 hay kèm "(MP3)".
+        local thumb = block:match('<a class="xt%-archive%-thumb"([^>]*)>')
+        local href = Util.getAttribute(thumb, "href")
+        local title = Util.getAttribute(thumb, "title")
         if href and title then
-            title = Util.trim(Util.stripTags(title))
-            -- Biểu tượng dấu tích xanh = truyện đã hoàn thành.
-            -- Số chương lấy từ link chương mới nhất (.../chuong-123/); nil nếu link không có số.
-            local chap_href = block:match('<a href="([^"]+)" class="btn%-link"')
-            local latest_chapter = chap_href and tonumber(chap_href:match("chuong%-(%d+)/?$")) or nil
+            local cover = block:match('<img[^>]-src="([^"]+)"')
+            -- Ảnh trong danh sách chỉ 60x85; img.* là bản đủ lớn.
+            cover = cover and cover:gsub("^https://thumb%.xtruyen%.vn/", "https://img.xtruyen.vn/")
+            local chapter_href = block:match('<div class="xt%-archive%-chap">%s*<a href="([^"]+)"')
             table.insert(stories, {
                 source_id = self.id,
-                title = Util.decodeHtml(title),
+                title = Util.trim(Util.decodeHtml(title)),
                 url = Util.absoluteUrl(self.base_url, href),
                 cover_url = cover and Util.absoluteUrl(self.base_url, cover) or nil,
                 kind = self.kind,
-                latest_chapter = latest_chapter,
-                completed = block:find("fa%-check%-circle") ~= nil,
+                latest_chapter = chapter_href and tonumber(chapter_href:match("chuong%-(%d+)/?$")) or nil,
+                completed = block:find("xt-badge-full", 1, true) ~= nil,
             })
         end
     end
@@ -48,45 +61,32 @@ function Source:search(query)
     local url = self.base_url .. "/?s=" .. encoded .. "&post_type=wp-manga"
     local html, err = Http:get(url, self:getCoverHeaders())
     if not html then return nil, err end
-    return self:parseSearch(html)
+    return self:parseStoryList(html)
 end
 
-function Source:parseListing(html, page)
+function Source:getListing(query, page, title)
+    page = page or 1
+    local url = self.base_url .. "/truyen/?" .. query .. "page=" .. page
+    local html, err = Http:get(url, self:getCoverHeaders())
+    if not html then return nil, err end
     return {
-        stories = self:parseSearch(html),
-        page = page or 1,
+        stories = self:parseStoryList(html),
+        page = page,
         total_pages = Util.maxPage(html, page),
+        title = title,
     }
 end
 
 function Source:getCompleted(page)
-    page = page or 1
-    local url = self.base_url .. "/truyen/?m_orderby=trending&status=end&page=" .. page
-    local html, err = Http:get(url, self:getCoverHeaders())
-    if not html then return nil, err end
-    local result = self:parseListing(html, page)
-    result.title = "Truyện Hoàn Thành"
-    return result
+    return self:getListing("m_orderby=trending&status=end&", page, "Truyện Hoàn Thành")
 end
 
 function Source:getHot(page)
-    page = page or 1
-    local url = self.base_url .. "/truyen/?m_orderby=trending&page=" .. page
-    local html, err = Http:get(url, self:getCoverHeaders())
-    if not html then return nil, err end
-    local result = self:parseListing(html, page)
-    result.title = "Truyện HOT"
-    return result
+    return self:getListing("m_orderby=trending&", page, "Truyện HOT")
 end
 
 function Source:getUpdating(page)
-    page = page or 1
-    local url = self.base_url .. "/truyen/?m_orderby=latest&page=" .. page
-    local html, err = Http:get(url, self:getCoverHeaders())
-    if not html then return nil, err end
-    local result = self:parseListing(html, page)
-    result.title = "Mới Cập Nhật"
-    return result
+    return self:getListing("m_orderby=latest&", page, "Mới Cập Nhật")
 end
 
 function Source:getSections()
@@ -98,32 +98,25 @@ function Source:getSections()
     }
 end
 
+local function metaRow(html, label)
+    return html:match('<span class="xt%-meta%-label">%s*' .. label .. '%s*</span>%s*<div[^>]*>(.-)</div>')
+end
+
 function Source:parseStoryDetails(html)
-    local description = html:match('<div class="summary__content[^"]*">(.-)</div>')
-        or html:match('<div class="description[^"]*">(.-)</div>')
+    local description = html:match('id="xtSynopsisBody"[^>]*>(.-)</div>%s*<button')
         or Util.getMetaContent(html, "name", "description")
-        
-    local author = html:match('Tác giả.-<a[^>]*>([^<]+)</a>') or html:match('Tác giả.-<div[^>]*>([^<]+)</div>')
-    -- Trang truyện dùng nhãn "Trạng thái"; giữ "Tình trạng" cho giao diện cũ.
-    local status
-    for _, label in ipairs({ "Trạng thái", "Tình trạng" }) do
-        status = html:match(label .. '.-<div[^>]*>([^<]+)</div>') or html:match(label .. '.-<a[^>]*>([^<]+)</a>')
-        if status and Util.trim(status) ~= "" then break end
-        status = nil
-    end
-    
+    local author = metaRow(html, "Tác giả")
+    local status = metaRow(html, "Trạng thái")
+
     local genres = {}
-    local genre_block = html:match('Thể loại.-<div class="summary%-content">(.-)</div>')
-    if genre_block then
-        for g_name in genre_block:gmatch('<a[^>]*>([^<]+)</a>') do
-            table.insert(genres, Util.trim(g_name))
-        end
+    for name in tostring(metaRow(html, "Thể loại") or ""):gmatch("<a[^>]*>([^<]+)</a>") do
+        table.insert(genres, Util.trim(Util.decodeHtml(name)))
     end
 
     return {
         description = Util.stripTags(description or ""),
-        author = author and Util.trim(Util.stripTags(author)) or nil,
-        status = status and Util.trim(Util.stripTags(status)) or nil,
+        author = author and Util.stripTags(author) or nil,
+        status = status and Util.stripTags(status) or nil,
         genres = genres,
     }
 end
@@ -134,145 +127,92 @@ function Source:getStoryDetails(story)
     return self:parseStoryDetails(html)
 end
 
-function Source:parseStoryPage(html, story, page)
-    local chapters = {}
-    
-    -- Extract chapter links from "Chương đầu" and "Chương cuối"
-    local first_chap_url = html:match('<a href="([^"]+)"[^>]*>Chương đầu</a>')
-    local last_chap_url = html:match('<a href="([^"]+)"[^>]*>Chương cuối</a>')
-    
-    if first_chap_url and last_chap_url then
-        local prefix, first_num = first_chap_url:match("([^/]+)-(%d+)/?$")
-        local _, last_num = last_chap_url:match("([^/]+)-(%d+)/?$")
-        
-        first_num = tonumber(first_num)
-        last_num = tonumber(last_num)
-        
-        if first_num and last_num and prefix then
-            for i = first_num, last_num do
-                local ch_url = story.url .. prefix .. "-" .. tostring(i) .. "/"
-                table.insert(chapters, {
-                    title = (prefix == "phan" and "Phần " or "Chương ") .. tostring(i),
-                    url = Util.absoluteUrl(self.base_url, ch_url),
-                    source_id = self.id,
-                    story_url = story.url,
-                    kind = self.kind,
-                })
-            end
+function Source:parseChapterIndex(html)
+    local section = html:match('<section[^>]-id="chapterListSection"([^>]*)>')
+    local post_id = Util.getAttribute(section, "data-post-id")
+    local slug = Util.getAttribute(section, "data-slug")
+    if not post_id or not slug then return nil end
+
+    local groups = {}
+    for attrs in html:gmatch('<details class="chap%-group([^>]*)>') do
+        local offset = tonumber(Util.getAttribute(attrs, "data-offset"))
+        local limit = tonumber(Util.getAttribute(attrs, "data-limit"))
+        if offset and limit then
+            table.insert(groups, {
+                offset = offset,
+                limit = limit,
+                volume_id = tonumber(Util.getAttribute(attrs, "data-volume-id")),
+            })
         end
     end
-    
-    -- Fallback if no start/end button is found, try to extract directly from HTML
-    if #chapters == 0 then
-        for anchor_attrs, anchor_html in html:gmatch("<a([^>]*)>([%s%S]-)</a>") do
-            local href = Util.getAttribute(anchor_attrs, "href")
-            if href and (href:find("/chuong%-", 1, true) or href:find("/phan%-", 1, true)) and href:find(story.url, 1, true) then
-                local title = Util.stripTags(anchor_html)
-                table.insert(chapters, {
-                    title = title ~= "" and title or Util.getAttribute(anchor_attrs, "title"),
-                    url = Util.absoluteUrl(self.base_url, href),
-                    source_id = self.id,
-                    story_url = story.url,
-                    kind = self.kind,
-                })
-            end
-        end
-        chapters = Util.uniqueBy(chapters, "url")
+    if #groups == 0 then return nil end
+    return { post_id = post_id, slug = slug, groups = groups }
+end
+
+function Source:getChapterGroup(story, index, group)
+    local url = self.base_url .. "/api/web/chapters?post_id=" .. index.post_id
+        .. "&order=asc&slug=" .. index.slug
+        .. "&offset=" .. group.offset .. "&limit=" .. group.limit
+    if group.volume_id and group.volume_id >= 0 then
+        url = url .. "&volume_id=" .. group.volume_id
+    end
+    local body, err = Http:get(url, self:getCoverHeaders())
+    if not body then return nil, err end
+    local json = require("json")
+    local ok, data = pcall(json.decode, body)
+    if not ok or type(data) ~= "table" or data.ok ~= true or type(data.items) ~= "table" then
+        return nil, "XTruyen trả mục lục không đọc được"
     end
 
-    story.details = self:parseStoryDetails(html)
-    return {
-        story = story,
-        chapters = chapters,
-        page = 1,
-        total_pages = 1,
-    }
+    local chapters = {}
+    for _, item in ipairs(data.items) do
+        if type(item.url) == "string" then
+            local title = Util.trim(Util.decodeHtml(tostring(item.title or "")))
+            title = title:gsub("^chương", "Chương")
+            table.insert(chapters, {
+                title = title ~= "" and title or tostring(item.slug or item.url),
+                url = Util.absoluteUrl(self.base_url, item.url),
+                source_id = self.id,
+                story_url = story.url,
+                kind = self.kind,
+            })
+        end
+    end
+    return chapters
 end
 
 function Source:getStoryPage(story, page)
-    if page and page > 1 then
-        return { story = story, chapters = {}, page = page, total_pages = 1 }
-    end
-    local html, err = Http:get(story.url, self:getCoverHeaders())
-    if not html then return nil, err end
-    return self:parseStoryPage(html, story, page)
-end
-
-function Source:parseChapter(html, chapter)
-    local chapter_title = html:match('<h1[^>]*class="[^"]*chapter%-title[^"]*"[^>]*>([%s%S]-)</h1>')
-        or html:match('id="chapter%-heading"[^>]*>([%s%S]-)</h1>')
-        or html:match('<h2[^>]*>([%s%S]-)</h2>')
-        
-    local content = ""
-    local data_x = html:match('const%s+data_x%s*=%s*"([^"]+)"')
-    if data_x then
-        local s = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-        local c = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_"
-        local translated = ""
-        for i = 1, #data_x do
-            local char = data_x:sub(i, i)
-            local idx = c:find(char, 1, true)
-            if idx then
-                translated = translated .. s:sub(idx, idx)
-            else
-                translated = translated .. char
-            end
+    page = page or 1
+    local index = chapter_indexes[story.url]
+    if page == 1 or not index then
+        local html, err = Http:get(story.url, self:getCoverHeaders())
+        if not html then return nil, err end
+        index = self:parseChapterIndex(html)
+        if not index then
+            return nil, "Không tìm thấy mục lục trên XTruyen"
         end
-
-        local b64_chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-        translated = string.gsub(translated, '[^'..b64_chars..'=]', '')
-        local decoded_bytes = (translated:gsub('.', function(x)
-            if (x == '=') then return '' end
-            local r,f='',(b64_chars:find(x)-1)
-            for j=6,1,-1 do r=r..(f%2^j-f%2^(j-1)>0 and '1' or '0') end
-            return r;
-        end):gsub('%d%d%d?%d?%d?%d?%d?%d?', function(x)
-            if (#x ~= 8) then return '' end
-            local cv=0
-            for j=1,8 do cv=cv+(x:sub(j,j)=='1' and 2^(8-j) or 0) end
-            return string.char(cv)
-        end))
-
-        local ok, zlib = pcall(require, "ffi/zlib")
-        if ok and zlib and zlib.zlib_uncompress then
-            local ok2, decomp = pcall(zlib.zlib_uncompress, decoded_bytes, 2 * 1024 * 1024)
-            if ok2 and decomp then
-                content = decomp
-            end
-        end
+        chapter_indexes[story.url] = index
+        story.details = self:parseStoryDetails(html)
     end
 
-    if content == "" then
-        local start_at = html:find('class="reading%-content"') or html:find('class="text%-left"')
-        if not start_at then
-            return nil, "Không tìm thấy nội dung chương"
-        end
-        start_at = html:find(">", start_at, true)
-    
-        local end_at = html:find('</div>%s*<div class="chap%-bottom"', start_at)
-            or html:find('</div>%s*<div class="chapter%-content%-bottom"', start_at)
-            or html:find('</article>', start_at)
-        if not end_at then
-            end_at = html:find('</div>%s*</div>%s*</div>', start_at) or #html
-        end
-    
-        content = html:sub(start_at + 1, end_at - 1)
+    local chapters = {}
+    local group = index.groups[page]
+    if group then
+        local err
+        chapters, err = self:getChapterGroup(story, index, group)
+        if not chapters then return nil, err end
     end
-
-    content = Util.sanitizeContentHtml(content)
-
     return {
-        title = chapter_title and Util.stripTags(chapter_title) or chapter.title,
-        content = content,
-        url = chapter.url,
-        kind = self.kind,
+        story = story,
+        chapters = chapters,
+        page = page,
+        total_pages = #index.groups,
     }
 end
 
 function Source:getChapter(chapter)
-    local html, err = Http:get(chapter.url, self:getCoverHeaders())
-    if not html then return nil, err end
-    return self:parseChapter(html, chapter)
+    return nil, "XTruyen mã hoá nội dung chương nên plugin không tải và đọc được."
+        .. "\nHãy mở bằng trình duyệt:\n" .. tostring(chapter.url or "")
 end
 
 return Source

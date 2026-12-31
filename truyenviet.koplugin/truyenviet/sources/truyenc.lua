@@ -1,6 +1,5 @@
 local Http = require("truyenviet/http_client")
 local Util = require("truyenviet/helpers")
-local ko_util = require("util")
 
 local Source = {
     id = "truyenc",
@@ -121,17 +120,8 @@ local function parseStories(html, source_id)
     return stories
 end
 
-function Source:search(query)
-    -- LƯU Ý: chưa xác minh được truyenc.com có endpoint tìm kiếm URL-based
-    -- hay không (không thấy ô tìm kiếm dùng GET query string khi fetch thật
-    -- các trang danh mục). Thử /tim-kiem/{query} theo mẫu chung của các
-    -- nguồn khác trong plugin; nếu sai cần bạn cho biết URL tìm kiếm thật.
-    local encoded = ko_util.urlEncode(query)
-    local url = self.base_url .. "/tim-kiem/" .. encoded
-    local html, err = Http:get(url, stdHeaders(self.base_url))
-    if not html then return nil, err end
-    return parseStories(html, self.id)
-end
+-- TruyenC không có chức năng tìm kiếm (không ô tìm, không endpoint), nên không
+-- khai báo Source:search: tìm chung bỏ qua nguồn này và menu nguồn ẩn mục Tìm.
 
 function Source:getCompleted(page)
     page = page or 1

@@ -402,10 +402,32 @@ function Source:parseStoryPage(html, story)
         or slug:match("^(.-)%.html$")
         or slug
 
+    -- Danh sách chương nằm ở các thẻ `cb-chapter-row`. Dò theo địa chỉ như bên
+    -- dưới sẽ dính nút "Từ đầu"/"Mới nhất" và lấy chữ của nút làm tên chương.
+    for anchor_attrs, anchor_html in tostring(html or ""):gmatch("<a([^>]*)>([%s%S]-)</a>") do
+        if anchor_attrs:find("cb-chapter-row", 1, true) then
+            local chapter_url = Util.absoluteUrl(self.base_url, Util.getAttribute(anchor_attrs, "href"))
+            local title = Util.stripTags(anchor_html:match("<strong[^>]*>([%s%S]-)</strong>"))
+            if title == "" then
+                title = Util.getAttribute(anchor_attrs, "title") or ""
+            end
+            if chapter_url and title ~= "" then
+                table.insert(chapters, {
+                    title = Util.trim((title:gsub("%s+", " "))),
+                    url = chapter_url,
+                    source_id = self.id,
+                    story_url = story.url,
+                    kind = self.kind,
+                })
+            end
+        end
+    end
+    local has_chapter_rows = #chapters > 0
+
     for anchor_attrs, anchor_html in tostring(html or ""):gmatch("<a([^>]*)>([%s%S]-)</a>") do
         local href = Util.getAttribute(anchor_attrs, "href")
         local chapter_url = Util.absoluteUrl(self.base_url, href)
-        if chapter_url and chapter_url:find(base_slug, 1, true) then
+        if not has_chapter_rows and chapter_url and chapter_url:find(base_slug, 1, true) then
             local lurl = (chapter_url or ""):lower()
             local is_chapter = false
             if lurl:find("%-chap%-")

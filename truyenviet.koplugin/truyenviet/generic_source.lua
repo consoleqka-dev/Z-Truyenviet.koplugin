@@ -265,6 +265,25 @@ function GenericSource.create(schema)
         }
     end
 
+    -- Mặc định phân trang dạng /trang-N/; nguồn dùng tham số truy vấn thì
+    -- khai báo "page_param" trong JSON.
+    function source:listingPageUrl(url, page)
+        local param = self.schema.page_param
+        if param then
+            if page <= 1 then
+                return url
+            end
+            return url .. (url:find("?", 1, true) and "&" or "?") .. param .. "=" .. page
+        end
+        if page <= 1 then
+            return Util.withTrailingSlash(url)
+        end
+        if url:find("%?") then
+            return url .. "&page=" .. page
+        end
+        return Util.withTrailingSlash(url) .. "trang-" .. page .. "/"
+    end
+
     function source:getCompleted(page)
         page = page or 1
         local c_conf = self.schema.completed or {}
@@ -274,11 +293,7 @@ function GenericSource.create(schema)
             url = self.base_url .. path
         end
         if page > 1 then
-            if url:find("%?") then
-                url = url .. "&page=" .. page
-            else
-                url = Util.withTrailingSlash(url) .. "trang-" .. page .. "/"
-            end
+            url = self:listingPageUrl(url, page)
         end
         local html, err = Http:get(url, self:getHeaders())
         if not html then
@@ -289,7 +304,7 @@ function GenericSource.create(schema)
             end
         end
         local result = self:parseListing(html, page)
-        result.title = "Truyện mới cập nhật"
+        result.title = c_conf.path and "Truyện Hoàn Thành" or "Truyện mới cập nhật"
         return result
     end
 
@@ -298,14 +313,7 @@ function GenericSource.create(schema)
         page = page or 1
         local raw_url = genre and (genre.url or genre.path) or "/"
         local abs_url = Util.absoluteUrl(self.base_url, raw_url)
-        local url = Util.withTrailingSlash(abs_url)
-        if page > 1 then
-            if url:find("%?") then
-                url = url .. "&page=" .. page
-            else
-                url = url .. "trang-" .. page .. "/"
-            end
-        end
+        local url = self:listingPageUrl(abs_url, page)
         local html, err = Http:get(url, self:getHeaders())
         if not html then
             return self:getCompleted(page)
@@ -325,11 +333,7 @@ function GenericSource.create(schema)
             url = self.base_url .. path
         end
         if page > 1 then
-            if url:find("%?") then
-                url = url .. "&page=" .. page
-            else
-                url = Util.withTrailingSlash(url) .. "trang-" .. page .. "/"
-            end
+            url = self:listingPageUrl(url, page)
         end
         local html, err = Http:get(url, self:getHeaders())
         if not html then
@@ -349,11 +353,7 @@ function GenericSource.create(schema)
             url = self.base_url .. path
         end
         if page > 1 then
-            if url:find("%?") then
-                url = url .. "&page=" .. page
-            else
-                url = Util.withTrailingSlash(url) .. "trang-" .. page .. "/"
-            end
+            url = self:listingPageUrl(url, page)
         end
         local html, err = Http:get(url, self:getHeaders())
         if not html then
@@ -521,23 +521,36 @@ function GenericSource.create(schema)
             end
         end
 
+        -- Mục lục mặc định coi như mới nhất đứng trước nên phải đảo lại;
+        -- "asc" là trang đã liệt kê từ chương đầu.
+        local ascending = sp_conf.chapter_order == "asc"
+
         local total_pages = 1
-        if sp_conf.total_pages_pattern then
+        local total_chapters = sp_conf.total_chapters_pattern
+            and tonumber(html:match(sp_conf.total_chapters_pattern))
+        local per_page = sp_conf.chapters_per_page_pattern
+            and tonumber(html:match(sp_conf.chapters_per_page_pattern))
+        if total_chapters and per_page and per_page > 0 then
+            total_pages = math.max(1, math.ceil(total_chapters / per_page))
+        elseif sp_conf.total_pages_pattern then
             total_pages = tonumber(html:match(sp_conf.total_pages_pattern)) or 1
         else
             total_pages = Util.maxPage(html, page)
         end
 
         local unique_chaps = Util.uniqueBy(chapters, "url")
-        local reversed_chaps = {}
-        for i = #unique_chaps, 1, -1 do
-            table.insert(reversed_chaps, unique_chaps[i])
+        local ordered_chaps = unique_chaps
+        if not ascending then
+            ordered_chaps = {}
+            for i = #unique_chaps, 1, -1 do
+                table.insert(ordered_chaps, unique_chaps[i])
+            end
         end
 
         story.details = self:parseStoryDetails(html)
         return {
             story = story,
-            chapters = reversed_chaps,
+            chapters = ordered_chaps,
             page = page or 1,
             total_pages = total_pages,
         }
@@ -547,6 +560,18 @@ function GenericSource.create(schema)
     function source:getStoryPage(story, page)
         page = page or 1
         local story_url = story.url:gsub("%?.*$", "")
+        local sp_conf = self.schema.story_page or {}
+
+        -- Trang liệt kê tăng dần: trang N của plugin là trang N của web.
+        if sp_conf.chapter_order == "asc" and sp_conf.page_query then
+            local query = sp_conf.page_query:gsub("{page}", tostring(page))
+            local html, err = Http:get(story_url .. "?" .. query, self:getHeaders())
+            if not html then
+                return nil, err
+            end
+            return self:parseStoryPage(html, story, page)
+        end
+
         local first_html, err = Http:get(story_url, self:getHeaders())
         if not first_html then
             return nil, err
