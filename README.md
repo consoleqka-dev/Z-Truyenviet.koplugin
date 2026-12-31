@@ -32,7 +32,7 @@ Plugin tải chương về thư mục dữ liệu KOReader rồi mở bằng tr�
 ## Tính năng nổi bật (v3.7.0)
 
 - **🌐 Dán URL Web Truyện Tạo Nguồn Tự Động (Super Scraper Engine)**: Tự động phân tích OpenGraph, JSON-LD, cấu trúc HTML để sinh ra quy tắc nguồn mới tái sử dụng vĩnh viễn.
-- **🔄 Tự động Cập nhật Trực tiếp (Self-Updater)** từ GitHub Repository (`magicxlll/Z-Truyenviet.koplugin`). Tự động giữ nguyên 100% Lịch sử đọc, Tủ truyện, Cài đặt và File đã tải.
+- **🔄 Tự động Cập nhật Trực tiếp (Self-Updater)** từ GitHub Repository (`consoleqka-dev/Z-Truyenviet.koplugin`). Tự động giữ nguyên 100% Lịch sử đọc, Tủ truyện, Cài đặt và File đã tải.
 - Chạm vào từng nguồn để mở ngay danh sách truyện đã hoàn thành.
 - Tìm riêng trong nguồn bằng nút kính lúp, lọc theo thể loại và chuyển trang ngay trên danh sách.
 - Tìm đồng thời trên mọi nguồn đang bật hoặc tìm theo từng nguồn.

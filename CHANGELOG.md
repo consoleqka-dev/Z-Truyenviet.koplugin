@@ -1,3 +1,8 @@
+## 3.19.25 (BUILD-1430) - 2026-12-31
+
+### Bug Fixes
+- **Cập nhật OTA:** plugin kiểm tra và tải bản mới từ fork `consoleqka-dev/Z-Truyenviet.koplugin`, không còn lấy từ repo gốc (bản ở đó sẽ cài đè mất các tính năng của fork).
+
 ## 3.19.24 (BUILD-1429) - 2026-12-31
 
 ### Bug Fixes

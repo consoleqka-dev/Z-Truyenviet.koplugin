@@ -5,11 +5,11 @@ local Debug = require("truyenviet/debugger")
 local Util = require("truyenviet/helpers")
 
 local Updater = {
-    RAW_VERSION_URL = "https://raw.githubusercontent.com/magicxlll/Z-Truyenviet.koplugin/main/truyenviet.koplugin/truyenviet/version.lua",
-    RAW_CHANGELOG_URL = "https://raw.githubusercontent.com/magicxlll/Z-Truyenviet.koplugin/main/CHANGELOG.md",
-    RELEASE_API_URL = "https://api.github.com/repos/magicxlll/Z-Truyenviet.koplugin/releases/latest",
-    TAGS_API_URL = "https://api.github.com/repos/magicxlll/Z-Truyenviet.koplugin/tags",
-    DEFAULT_DOWNLOAD_URL = "https://github.com/magicxlll/Z-Truyenviet.koplugin/raw/main/dist/truyenviet.koplugin.zip",
+    RAW_VERSION_URL = "https://raw.githubusercontent.com/consoleqka-dev/Z-Truyenviet.koplugin/main/truyenviet.koplugin/truyenviet/version.lua",
+    RAW_CHANGELOG_URL = "https://raw.githubusercontent.com/consoleqka-dev/Z-Truyenviet.koplugin/main/CHANGELOG.md",
+    RELEASE_API_URL = "https://api.github.com/repos/consoleqka-dev/Z-Truyenviet.koplugin/releases/latest",
+    TAGS_API_URL = "https://api.github.com/repos/consoleqka-dev/Z-Truyenviet.koplugin/tags",
+    DEFAULT_DOWNLOAD_URL = "https://github.com/consoleqka-dev/Z-Truyenviet.koplugin/raw/main/dist/truyenviet.koplugin.zip",
 
     _is_checking = false,
     _is_updating = false,

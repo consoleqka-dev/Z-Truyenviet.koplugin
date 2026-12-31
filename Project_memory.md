@@ -10,10 +10,10 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.24` (`BUILD-1429`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.25` (`BUILD-1430`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
-| **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
+| **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (repo gốc của fork, không push); OTA đọc từ `origin`. Xem `AGENTS.md` |
 | **Build Artifact** | `dist/truyenviet.koplugin.zip` |
 
 ---
@@ -464,6 +464,11 @@ flowchart TD
 - **Nguyên nhân:** AzTruyen gọi `requestAsync` thiếu tham số `body`, nên bảng header bị coi là nội dung gửi đi. Truyendich ghép thẳng slug vào Lua pattern, dấu `-` thành ký tự lặp nên không khớp liên kết `/trang-N`; cách đếm dự phòng che mất lỗi.
 - **Sửa:** thêm `nil` vào chỗ `body`; thoát slug bằng `gsub("%p", "%%%0")`.
 - **Bài học:** `requestAsync(method, url, body, headers, opts)` khác `get(url, headers)`. Chuỗi lấy từ dữ liệu phải thoát trước khi ghép vào pattern, và test nên kiểm cả `body` lẫn từng đường đếm trang.
+
+### 4.65. OTA của fork vẫn đọc từ repo gốc (BUILD-1430)
+- **Nguyên nhân:** `updater.lua` giữ 5 địa chỉ của repo `magicxlll` từ lúc fork. Repo gốc mà ra phiên bản cao hơn thì bấm cập nhật sẽ cài đè mất toàn bộ phần riêng của fork.
+- **Sửa:** đổi cả 5 địa chỉ sang `consoleqka-dev` (repo công khai); `spec/updater_test.lua` kiểm từng địa chỉ.
+- **Bài học:** fork có updater riêng phải đổi nguồn cập nhật ngay khi tách. Máy đang chạy bản cũ cần cài tay một lần thì mới đọc địa chỉ mới.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

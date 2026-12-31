@@ -77,9 +77,10 @@ Xem mục Git bên dưới về mẫu commit và lỗi 403 khi push.
 - **Remote:** `origin` là `consoleqka-dev/Z-Truyenviet.koplugin`, nơi push.
   `upstream` là `magicxlll/Z-Truyenviet.koplugin` của tác giả gốc: **không bao
   giờ push lên `upstream`**.
-- **OTA đọc từ `upstream`:** `truyenviet/updater.lua` lấy phiên bản mới và file
-  zip từ repo `magicxlll`. Push lên `origin` không làm máy người dùng nhận bản
-  cập nhật OTA.
+- **OTA đọc từ `origin`:** `truyenviet/updater.lua` lấy phiên bản mới từ
+  `version.lua` và file zip `dist/` trên nhánh `main` của fork. Push là máy có
+  thể nhận bản cập nhật ngay, nên `version.lua` và
+  `dist/truyenviet.koplugin.zip` phải nằm trong cùng một commit.
 - **Nhánh:** commit thẳng lên `main`, không dùng nhánh phụ hay PR.
 - **Tác giả commit:** `consoleqka-dev <consoleqka@gmail.com>`, đã đặt sẵn trong
   `~/.gitconfig`.

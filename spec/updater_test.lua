@@ -228,6 +228,18 @@ assert_eq(Storage:getIgnoredUpdateVersion(), "", "Default ignored version is emp
 Storage:setIgnoredUpdateVersion("3.10.1")
 assert_eq(Storage:getIgnoredUpdateVersion(), "3.10.1", "Ignored version saved")
 
+-- OTA của fork phải đọc từ repo của fork; đọc từ repo gốc sẽ cài đè mất thay đổi.
+for _, key in ipairs({
+    "RAW_VERSION_URL", "RAW_CHANGELOG_URL", "RELEASE_API_URL",
+    "TAGS_API_URL", "DEFAULT_DOWNLOAD_URL",
+}) do
+    assert_eq(
+        Updater[key]:find("consoleqka-dev/Z-Truyenviet.koplugin/", 1, true) ~= nil,
+        true,
+        key .. " points at the fork"
+    )
+end
+
 -- 5. Test Check For Update with mocked HTTP
 local orig_http_get = Http.get
 
