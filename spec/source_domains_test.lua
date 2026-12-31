@@ -16,7 +16,7 @@ function Http:get(url, headers)
 end
 
 function Http:requestAsync(method, url, body, headers)
-    requests[#requests + 1] = { url = url, headers = headers or {} }
+    requests[#requests + 1] = { url = url, body = body, headers = headers or {} }
     return nil, "offline"
 end
 
@@ -89,5 +89,11 @@ assertEqual(lastRequest().url, "https://truyendich.me/doc-truyen/abc/chuong-2", 
 
 Truyendich:getStoryPage({ url = "https://truyendich.us/doc-truyen/abc" }, 2)
 assertEqual(lastRequest().url, "https://truyendich.me/doc-truyen/abc/trang-2", "truyendich .us story page")
+
+-- AzTruyen: header đi đúng chỗ header, lệnh GET không có nội dung gửi đi.
+local AzTruyen = require("truyenviet/sources/aztruyen")
+AzTruyen:getChapterAsync({ url = AzTruyen.base_url .. "/abc/chuong-1" })
+assertEqual(lastRequest().body, nil, "aztruyen chapter request has no body")
+assertEqual(lastRequest().headers["Referer"] ~= nil, true, "aztruyen chapter referer")
 
 print("source_domains_test: OK")

@@ -509,6 +509,13 @@ local dich_page = TruyenDich:parseStoryPage([[
 ]], { url = "https://truyendich.me/doc-truyen/tien-y" }, 1)
 assertEqual("50 Còn Giả Vờ?", dich_page.chapters[1].title, "TruyenDich chapter title stays on one line")
 
+local dich_paged = TruyenDich:parseStoryPage([[
+    <h2>Danh sách chương</h2>
+    <a href="/doc-truyen/tien-y/chuong-1"><div>Một</div></a>
+    <a href="/doc-truyen/tien-y/trang-2">2</a><a href="/doc-truyen/tien-y/trang-3">3</a>
+]], { url = "https://truyendich.me/doc-truyen/tien-y" }, 1)
+assertEqual(3, dich_paged.total_pages, "TruyenDich counts page links for a hyphenated slug")
+
 local cbunu_page = Cbunu:parseStoryPage([[
     <a href="https://cucbongunu.com/truyen-tranh/demo-396-chap-1.html"><span>Từ đầu</span></a>
     <a href="https://cucbongunu.com/truyen-tranh/demo-396-chap-2.html"><span>Mới nhất</span></a>

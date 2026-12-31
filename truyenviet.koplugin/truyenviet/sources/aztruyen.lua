@@ -406,7 +406,7 @@ function Source:getChapter(chapter)
 end
 
 function Source:getChapterAsync(chapter)
-    local html, err = Http:requestAsync("GET", chapter.url, stdHeaders(self.base_url))
+    local html, err = Http:requestAsync("GET", chapter.url, nil, stdHeaders(self.base_url))
     if not html then return nil, err end
 
     local content = extractChapterContent(html)

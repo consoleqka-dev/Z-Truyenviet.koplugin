@@ -1,3 +1,9 @@
+## 3.19.24 (BUILD-1429) - 2026-12-31
+
+### Bug Fixes
+- **AzTruyen:** khi tải chương, header được gửi đúng chỗ.
+- **Truyendich:** cách đếm trang theo liên kết nay chạy được với đường dẫn truyện có dấu "-".
+
 ## 3.19.23 (BUILD-1428) - 2026-12-31
 
 ### Bug Fixes

@@ -201,7 +201,8 @@ function Source:parseStoryPage(html, story, page)
     end
 
     local total_pages = 1
-    for p_num in html:gmatch(slug .. "/trang%-(%d+)") do
+    -- Slug có dấu "-" là ký tự đặc biệt của Lua pattern nên phải thoát trước.
+    for p_num in html:gmatch(slug:gsub("%p", "%%%0") .. "/trang%-(%d+)") do
         total_pages = math.max(total_pages, tonumber(p_num) or 1)
     end
     local next_pages = html:match(">%s*%d+%s*<!%-%-.-%-%->%s*/%s*<!%-%-.-%-%->%s*(%d+)%s*<")

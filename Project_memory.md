@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.23` (`BUILD-1428`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.24` (`BUILD-1429`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -459,6 +459,11 @@ flowchart TD
 - **Cách sửa:** đọc theo cấu trúc mới (bảng chương, giải base64 trước khi tìm dữ liệu); nguồn không làm được việc gì thì không khai báo hàm đó (TruyenC không có `search`, menu tự ẩn mục Tìm Kiếm).
 - **Không sửa được:** AZTruyen và GiaTocVuongTai bị Cloudflare chặn, StoryAClick không bắt tay TLS được, TVE4U cần đăng nhập, nội dung chương XTruyen bị mã hóa.
 - **Bài học:** unit test với HTML mẫu cũ vẫn xanh khi trang đã đổi. Muốn biết nguồn còn sống phải gọi trang thật và kiểm đủ chuỗi: danh sách, tìm, mục lục, nội dung chương, ảnh.
+
+### 4.64. Truyền sai vị trí tham số và slug chưa thoát trong pattern (BUILD-1429)
+- **Nguyên nhân:** AzTruyen gọi `requestAsync` thiếu tham số `body`, nên bảng header bị coi là nội dung gửi đi. Truyendich ghép thẳng slug vào Lua pattern, dấu `-` thành ký tự lặp nên không khớp liên kết `/trang-N`; cách đếm dự phòng che mất lỗi.
+- **Sửa:** thêm `nil` vào chỗ `body`; thoát slug bằng `gsub("%p", "%%%0")`.
+- **Bài học:** `requestAsync(method, url, body, headers, opts)` khác `get(url, headers)`. Chuỗi lấy từ dữ liệu phải thoát trước khi ghép vào pattern, và test nên kiểm cả `body` lẫn từng đường đếm trang.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 
