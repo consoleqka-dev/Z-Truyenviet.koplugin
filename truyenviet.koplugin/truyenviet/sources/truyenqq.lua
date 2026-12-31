@@ -5,6 +5,9 @@ local Source = {
     id = "truyenqq",
     name = "TruyenQQ",
     kind = "comic",
+    -- Gọi trang chương liên tục thì Cloudflare chặn (429 rồi 403) sau vài trăm
+    -- trang; nghỉ giữa các chương khi tải hàng loạt.
+    chapter_delay = 2,
     base_url = "https://truyenqq.com.vn",
     reversed_chapters = true,
 }

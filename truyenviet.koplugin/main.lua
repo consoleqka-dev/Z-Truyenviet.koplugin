@@ -291,17 +291,17 @@ function TruyenViet:addToMainMenu(menu_items)
         },
         {
             text_func = function()
-                local status = require("truyenviet/download_job").status()
-                if status then
-                    return string.format("⤓ Hủy tải nền (%d/%d)", status.done or 0, status.total or 0)
+                local summary = Browser:downloadSummary()
+                if summary ~= "" then
+                    return string.format("⤓ Tải nền (%s)", summary)
                 end
-                return "⤓ Hủy tải nền (không có việc)"
+                return "⤓ Tải nền (không có việc)"
             end,
             enabled_func = function()
-                return require("truyenviet/download_job").isRunning()
+                return Browser:downloadSummary() ~= ""
             end,
             callback = function()
-                require("truyenviet/download_job").cancel("cancelled")
+                Browser:showDownloads()
             end,
         },
         {

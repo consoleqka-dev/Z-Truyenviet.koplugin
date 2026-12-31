@@ -408,6 +408,10 @@ function HttpClient:request(method, url, body, headers, options)
             end
         end
 
+        -- Cloudflare chặn vì gọi quá nhanh: nói rõ để lượt tải biết mà tạm nghỉ.
+        if isCloudflare(error_body) then
+            return nil, string.format("Bị chặn bởi Cloudflare (Anti-Bot, HTTP %s)", tostring(numeric_code or code)), response_headers, numeric_code, error_body
+        end
         return nil, string.format("Máy chủ trả về HTTP %s", tostring(status or code)), response_headers, numeric_code, error_body
     end
 
@@ -595,6 +599,10 @@ function HttpClient:requestAsync(method, url, body, headers, opts)
 
         -- Trả đủ headers/mã/body như HttpClient:request để nguồn xử lý giống nhau
         -- dù request chạy đồng bộ hay được chuyển sang pool.
+        -- Cloudflare chặn vì gọi quá nhanh: nói rõ để lượt tải biết mà tạm nghỉ.
+        if isCloudflare(error_body) then
+            return nil, string.format("Bị chặn bởi Cloudflare (Anti-Bot, HTTP %s)", tostring(numeric_code or code)), response_headers, numeric_code, error_body
+        end
         return nil, string.format("Máy chủ trả về HTTP %s", tostring(status or code)), response_headers, numeric_code, error_body
     end
     

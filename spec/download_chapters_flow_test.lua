@@ -51,6 +51,14 @@ function UIManager:close(widget)
         widget:onCloseWidget()
     end
 end
+function UIManager:isWidgetShown(widget)
+    for _, candidate in ipairs(shown) do
+        if candidate == widget then
+            return true
+        end
+    end
+    return false
+end
 function UIManager:nextTick(callback)
     table.insert(queue, callback)
 end
@@ -104,28 +112,52 @@ local DownloadJob = {
     isAvailable = function() return job_available end,
     status = function() return job and not job.finished and job.status or nil end,
     cancel = function(reason) job.cancelled = reason end,
+    isRunning = function() return job ~= nil and not job.finished end,
+    pause = function()
+        job.finished = true
+        job.opts.on_done(false, nil, "paused")
+        return true
+    end,
+    stateText = function(status)
+        return (status.resting_until or 0) > 0 and " · đang tạm nghỉ" or ""
+    end,
     start = function(opts)
         if job and not job.finished then
             return false, "busy"
         end
-        job = { opts = opts, status = { title = opts.title, done = 0, total = opts.total } }
+        job = { opts = opts, status = {
+            title = opts.title, done = 0, total = opts.total, pausable = opts.pausable,
+        } }
         return true
     end,
 }
 
 local cleaned = 0
 local download_calls = {}
+local on_disk = {}
 local ChapterDownloader = {
     cleanupPartials = function() cleaned = cleaned + 1 end,
-    listPending = function(_, _, _, chapters) return chapters end,
+    listPending = function(_, _, _, chapters)
+        local pending = {}
+        for _, chapter in ipairs(chapters) do
+            if not on_disk[chapter.url] then
+                table.insert(pending, chapter)
+            end
+        end
+        return pending
+    end,
     download = function(_, source, story, chapters, opts)
         table.insert(download_calls, { chapters = chapters, opts = opts })
         return { downloaded = #chapters, skipped = 0, errors = {} }
     end,
 }
 
+local paused = {}
 local Storage = stub({
     getDownloadProgressPath = function() return "/tmp/download.progress" end,
+    getPausedDownloads = function() return paused end,
+    savePausedDownload = function(_, key, entry) paused[key] = entry end,
+    removePausedDownload = function(_, key) paused[key] = nil end,
 })
 
 package.preload["ui/widget/menu"] = function() return class() end
@@ -177,6 +209,10 @@ for _, name in ipairs({
     "truyenviet/widgets/story_results", "truyenviet/widgets/card_list", "truyenviet/debugger", "truyenviet/windows",
 }) do
     package.preload[name] = function() return stub() end
+end
+
+package.preload["truyenviet/source_registry"] = function()
+    return stub({ get = function(_, id) return { id = id, kind = "comic" } end })
 end
 
 local Browser = require("truyenviet/browser")
@@ -297,6 +333,82 @@ indicator = shownOfKind(nil)[1]
 indicator:onExit()
 check(#shownOfKind(nil) == 0 and not indicator.shown, "Exit đóng ô tiến độ")
 job.finished = true
+
+-- Đang tạm nghỉ: tự mở hộp thoại một lần, có nút Tạm dừng.
+shown = {}
+paused = {}
+Browser:downloadChapters(view, page_data, source, chapters, 3)
+check(job.opts.pausable == true, "lượt tải chương tạm dừng được")
+indicator = shownOfKind(nil)[1]
+job.status.done = 1
+job.status.resting_until = os.time() + 300
+job.opts.on_poll(job.status)
+dialogs = shownOfKind("ButtonDialog")
+check(#dialogs == 1 and dialogs[1].title:find("đang tạm nghỉ", 1, true), "tự mở hộp thoại khi tạm nghỉ")
+check(indicator.text == "⤓ Truyện Dài 1/2 · đang tạm nghỉ", "ô tiến độ ghi đang tạm nghỉ")
+job.opts.on_poll(job.status)
+check(#shownOfKind("ButtonDialog") == 1, "một lần nghỉ chỉ mở một lần")
+job.status.resting_until = 0
+job.opts.on_poll(job.status)
+check(#shownOfKind("ButtonDialog") == 0, "hết nghỉ thì tự đóng")
+job.status.resting_until = os.time() + 600
+job.opts.on_poll(job.status)
+dialogs = shownOfKind("ButtonDialog")
+check(#dialogs == 1, "lần nghỉ sau mở lại")
+
+-- Tạm dừng: giữ đúng phần chưa tải và hỏi tải tiếp.
+on_disk = { c1 = true }
+local pause_button = dialogs[1].buttons[1][2]
+check(pause_button.text == "Tạm dừng", "có nút Tạm dừng")
+pause_button.callback()
+local entry = paused["truyenqq:/truyen/dai"]
+check(entry and entry.remaining == 1 and entry.chapters[1].url == "c2", "giữ chương còn lại")
+check(entry.total == 5 and entry.source_id == "truyenqq", "nhớ nguồn và tổng số chương")
+check(#shownOfKind("ButtonDialog") == 0 and not indicator.shown, "đóng hộp thoại và ô tiến độ")
+boxes = shownOfKind("ConfirmBox")
+check(#boxes == 1 and boxes[1].ok_text == "Tải tiếp" and boxes[1].text:find("còn 1 chương"), "hỏi tải tiếp")
+check(Browser:downloadSummary() == "tạm dừng, còn 1", "trang chủ ghi còn lại")
+
+-- Tải tiếp: chỉ tải chương còn thiếu; xong thì bỏ mục đã giữ.
+UIManager:close(boxes[1])
+boxes[1].ok_callback()
+check(job.opts.total == 1 and not job.finished, "tải tiếp phần còn lại")
+on_disk = { c1 = true, c2 = true }
+job.finished = true
+job.opts.on_done(true, { downloaded = 1, skipped = 0, errors = {} })
+check(next(paused) == nil, "tải đủ thì không còn mục tạm dừng")
+boxes = shownOfKind("ConfirmBox")
+check(#boxes == 1 and boxes[1].text:find("tổng 5 chương"), "tổng số chương tính cả phần tải trước")
+
+-- Bị chặn đến mức dừng hẳn: giữ phần còn lại, không hỏi gộp file.
+shown = {}
+on_disk = { c1 = true }
+Browser:downloadChapters(view, page_data, source, chapters, 0)
+job.finished = true
+job.opts.on_done(true, { downloaded = 1, skipped = 0, errors = {}, blocked = true, remaining = 1 })
+check(paused["truyenqq:/truyen/dai"].remaining == 1, "bị chặn thì giữ phần còn lại")
+check(#shownOfKind("ConfirmBox") == 0, "chưa xong thì không hỏi gộp file")
+notes = shownOfKind("InfoMessage")
+check(#notes == 1 and notes[1].text:find("còn 1 chương chưa tải"), "báo số chương còn lại")
+
+-- Danh sách tạm dừng: Tải tiếp rồi Hủy thì bỏ mục đã giữ.
+shown = {}
+Browser:showDownloads()
+dialogs = shownOfKind("ButtonDialog")
+check(#dialogs == 1 and dialogs[1].buttons[1][1].text:find("còn 1", 1, true), "liệt kê lượt tạm dừng")
+dialogs[1].buttons[1][1].callback()
+check(not job.finished and job.opts.total == 1, "tải tiếp từ danh sách")
+job.finished = true
+job.opts.on_done(false, nil, "cancelled")
+check(next(paused) == nil, "hủy lượt tải tiếp thì bỏ mục đã giữ")
+
+-- Nút Bỏ xóa mục mà không tải.
+shown = {}
+paused = { x = { source_id = "truyenqq", story = story, chapters = chapters, remaining = 2 } }
+Browser:showDownloads()
+shownOfKind("ButtonDialog")[1].buttons[1][2].callback()
+check(next(paused) == nil and job.finished, "Bỏ thì không tải lại")
+on_disk = {}
 
 -- Không fork được: chạy cách cũ trong coroutine (có Trapper).
 shown = {}

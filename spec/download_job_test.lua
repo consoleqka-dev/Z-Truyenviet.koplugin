@@ -160,7 +160,7 @@ runUntil(1.5)
 check(got == nil, "chưa xong thì chưa gọi on_done")
 local status = DownloadJob.status()
 check(status.done == 2 and status.failed == 1 and status.title == "Truyện A", "đọc tiến độ từ file")
-check(DownloadJob.progressText() == "⤓ 2/5", "chữ tiến độ")
+check(DownloadJob.progressText() == "⤓ 2/5 · lỗi 1", "chữ tiến độ kèm số chương lỗi")
 check(polled and polled.done == 2, "on_poll nhận trạng thái")
 check(#updates == 2 and updates[2].done == 2, "subscriber nhận tiến độ mới")
 
@@ -222,6 +222,41 @@ runUntil(clock + 10)
 check(got and got.ok == false and tostring(got.err):find("treo"), "treo thì tự hủy")
 check(cleaned == 1 and children[next_pid].killed, "treo thì dọn và kết thúc")
 check(timeout_calls[#timeout_calls] == 0, "treo thì trả lại thời gian tắt màn hình")
+
+-- Đang tạm nghỉ vì bị chặn: không có tiến độ mới cũng không coi là treo.
+got = nil
+children.delay = 100
+local resting_until = os.time() + 1000
+DownloadJob.start{
+    key = "rest", total = 3, progress_path = progress_path, pausable = true,
+    task = function(report)
+        report({ done = 1, total = 3, downloaded = 1, failed = 0, resting_until = resting_until })
+    end,
+    cleanup = function() cleaned = cleaned + 1 end,
+    on_done = function(ok, _, err) got = { ok = ok, err = err } end,
+}
+runUntil(clock + 20)
+check(got == nil and DownloadJob.isRunning(), "tạm nghỉ không bị hủy vì treo")
+check(DownloadJob.status().resting_until == resting_until, "đọc giờ tải tiếp")
+check(DownloadJob.status().pausable == true, "lượt tải chương tạm dừng được")
+check(DownloadJob.progressText() == "⤓ 1/3 · đang tạm nghỉ", "chữ đang tạm nghỉ")
+
+-- Tạm dừng: kết thúc tiến trình con, dọn file dở, on_done nhận "paused".
+cleaned = 0
+local paused_pid = next_pid
+check(DownloadJob.pause() == true, "tạm dừng được")
+check(children[paused_pid].killed and cleaned == 1, "tạm dừng kết thúc tiến trình con và dọn file dở")
+check(not DownloadJob.isRunning(), "tạm dừng thì hết việc")
+runUntil(clock + 3)
+check(got and got.ok == false and got.err == "paused", "on_done nhận paused")
+check(DownloadJob.pause() == false, "không có việc thì không tạm dừng")
+
+-- Tải một file lớn không tạm dừng được (không có danh sách chương để tải tiếp).
+DownloadJob.start{ key = "file", unit = "MB", total = 5, progress_path = progress_path, task = function() return {} end }
+check(DownloadJob.pause() == false and DownloadJob.isRunning(), "file lớn không tạm dừng")
+DownloadJob.cancel("cancelled")
+runUntil(clock + 3)
+check(DownloadJob.stateText(nil) == "" and DownloadJob.stateText({}) == "", "không có gì để ghi thêm")
 children.delay = nil
 
 -- Tiến trình con thoát mà không ghi gì.

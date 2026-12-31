@@ -1,3 +1,14 @@
+## 3.19.20 (BUILD-1425) - 2026-12-31
+
+### New Features
+- **Tự tạm nghỉ khi trang web chặn:** tải quá nhanh bị chặn (429 hoặc Cloudflare) thì plugin ngừng gọi, đợi 5 phút (sau đó 10 và 15 phút) rồi tải tiếp đúng chương đang dở. Vẫn bị chặn thì dừng, báo còn bao nhiêu chương và giữ danh sách để tải tiếp.
+- **Tạm dừng và tải tiếp:** khi đang tạm nghỉ, hộp thoại tự mở kèm nút **Tạm dừng**; lúc nào cũng tạm dừng được từ mục **Tải nền** ở màn hình chính Truyện Việt hoặc trong menu KOReader. Lượt tạm dừng được nhớ cả sau khi tắt mở KOReader.
+- Tiến độ tải hiện thêm số chương lỗi và chữ "đang tạm nghỉ".
+
+### Improvements
+- TruyenQQ nghỉ 2 giây giữa hai chương để ít bị chặn hơn (400 chương mất khoảng 40 phút).
+- Lỗi máy chủ thoáng qua (500, 502, 503, 504) được thử lại 2 lần trước khi tính là chương lỗi.
+
 ## 3.19.19 (BUILD-1424) - 2026-12-27
 
 ### New Features

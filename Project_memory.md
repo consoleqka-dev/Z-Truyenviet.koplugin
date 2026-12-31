@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.19` (`BUILD-1424`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.20` (`BUILD-1425`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -431,6 +431,12 @@ flowchart TD
 - **Vị trí dùng chung** với bản đã tải cả tập. Bỏ khỏi Tủ truyện giữ vị trí; xóa khỏi Lịch sử đọc mới xóa vị trí.
 - **`background_fetch.lua` có làn (`lane`):** tải sẵn trang truyện chạy ở làn `drive` để không bị việc nền khác (tìm kiếm, kiểm tra chương mới) hủy, và ngược lại.
 - **Giới hạn:** "đi tới trang", dấu trang và thống kê của KOReader chỉ tính trong một phần. MOBI/RAR vẫn phải tải cả tập.
+
+### 4.60. Tự tạm nghỉ khi bị chặn, tạm dừng và tải tiếp (BUILD-1425)
+- **Nguyên nhân:** tải 409 chương TruyenQQ liền ~15 chương/phút thì Cloudflare trả 429 rồi 403 "Just a moment..." sau khoảng 20 phút. Plugin vẫn gọi tiếp mọi chương còn lại, nên hỏng hàng loạt và làm lệnh chặn kéo dài; vài chương lỗi 500 thoáng qua cũng không được thử lại.
+- **Cách sửa:** `http_client.lua` ghi rõ "Bị chặn bởi Cloudflare" cho cả trang chặn mã 403/503. `chapter_downloader.lua` nghỉ 5/10/15 phút rồi làm lại đúng chương đó, một chương tải được thì tính lại từ đầu; hết lượt trả `blocked`, `remaining`. Chỉ tiến trình con được ngủ. Nguồn đặt `chapter_delay` để giãn nhịp; 5xx thử lại sau 3 và 8 giây.
+- **Tạm dừng:** tiến trình chính kết thúc tiến trình con rồi lưu danh sách chương chưa có file vào `settings/truyenviet_paused.lua`; tải tiếp là tải lại danh sách đó. Tiến trình con gửi `resting_until` qua file tiến độ, và trong lúc nghỉ không bị coi là treo.
+- **Bài học:** gặp chặn thì phải ngừng gọi, không chỉ thử lại từng request. Trang chủ dựng một lần nên mục vào lượt tải phải luôn có sẵn và tự tính lại số liệu.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

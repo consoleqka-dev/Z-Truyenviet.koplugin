@@ -125,11 +125,12 @@ local function writeProgress(path, status)
         return
     end
     file:write(string.format(
-        "%d %d %d %d",
+        "%d %d %d %d %d",
         status.done or 0,
         status.total or 0,
         status.downloaded or 0,
-        status.failed or 0
+        status.failed or 0,
+        status.resting_until or 0
     ))
     file:close()
     os.rename(temp_path, path)
@@ -142,7 +143,8 @@ local function readProgress(path)
     end
     local content = file:read("*a")
     file:close()
-    local done, total, downloaded, failed = tostring(content):match("^(%d+) (%d+) (%d+) (%d+)")
+    local done, total, downloaded, failed, resting_until =
+        tostring(content):match("^(%d+) (%d+) (%d+) (%d+) ?(%d*)")
     if not done then
         return nil
     end
@@ -151,6 +153,7 @@ local function readProgress(path)
         total = tonumber(total),
         downloaded = tonumber(downloaded),
         failed = tonumber(failed),
+        resting_until = tonumber(resting_until) or 0,
     }
 end
 
@@ -214,8 +217,9 @@ function DownloadJob.isRunning()
     return active ~= nil
 end
 
--- { key, title, unit, done, total, downloaded, failed } hoặc nil khi không có việc.
--- unit là đơn vị của done/total (vd. "MB" khi tải một file lớn); nil là chương.
+-- { key, title, unit, done, total, downloaded, failed, resting_until, pausable }
+-- hoặc nil khi không có việc. unit là đơn vị của done/total (vd. "MB" khi tải
+-- một file lớn); nil là chương. resting_until là giờ hết tạm nghỉ, 0 khi đang tải.
 function DownloadJob.status()
     if not active then
         return nil
@@ -228,7 +232,21 @@ function DownloadJob.status()
         total = active.progress.total,
         downloaded = active.progress.downloaded,
         failed = active.progress.failed,
+        resting_until = active.progress.resting_until,
+        pausable = active.pausable,
     }
+end
+
+-- Phần thêm sau "x/y" ở ô tiến độ và thanh trạng thái; rỗng khi mọi thứ bình thường.
+function DownloadJob.stateText(status)
+    local text = ""
+    if status and (status.failed or 0) > 0 then
+        text = text .. string.format(" · lỗi %d", status.failed)
+    end
+    if status and (status.resting_until or 0) > 0 then
+        text = text .. " · đang tạm nghỉ"
+    end
+    return text
 end
 
 function DownloadJob.progressText()
@@ -236,7 +254,8 @@ function DownloadJob.progressText()
         return nil
     end
     local unit = active.unit and (" " .. active.unit) or ""
-    return string.format("⤓ %d/%d%s", active.progress.done, active.progress.total, unit)
+    return string.format("⤓ %d/%d%s%s", active.progress.done, active.progress.total, unit,
+        DownloadJob.stateText(active.progress))
 end
 
 -- callback(status) khi tiến độ đổi; callback(nil) khi việc kết thúc.
@@ -259,10 +278,21 @@ function DownloadJob.cancel(reason)
     end
 end
 
+-- Dừng việc nhưng người gọi giữ lại phần chưa làm: on_done nhận err "paused".
+-- Chỉ cho việc khai báo pausable.
+function DownloadJob.pause()
+    if not active or not active.pausable then
+        return false
+    end
+    abort(active, "paused")
+    return true
+end
+
 -- opts.task(report) chạy trong tiến trình con, trả về dữ liệu thuần; gọi
--- report({ done, total, downloaded, failed }) sau mỗi chương.
+-- report({ done, total, downloaded, failed, resting_until }) sau mỗi chương.
 -- opts.cleanup() chạy ở tiến trình chính khi hủy (xóa .part).
--- opts.on_done(ok, result, err): err là "cancelled", "exit"... khi bị hủy.
+-- opts.on_done(ok, result, err): err là "cancelled", "paused", "exit"... khi bị dừng.
+-- opts.pausable: cho phép DownloadJob.pause().
 -- opts.on_poll(status) chạy ở mỗi lần thăm dò (đồng bộ giao diện).
 -- Trả về false, lý do nếu không chạy được (đang có việc, không fork được).
 function DownloadJob.start(opts)
@@ -300,13 +330,14 @@ function DownloadJob.start(opts)
         key = opts.key,
         title = opts.title,
         unit = opts.unit,
+        pausable = opts.pausable == true,
         pid = pid,
         fd = fd,
         progress_path = progress_path,
         cleanup = opts.cleanup,
         on_done = opts.on_done,
         on_poll = opts.on_poll,
-        progress = { done = 0, total = opts.total or 0, downloaded = 0, failed = 0 },
+        progress = { done = 0, total = opts.total or 0, downloaded = 0, failed = 0, resting_until = 0 },
         idle = 0,
     }
     active = job
@@ -318,10 +349,16 @@ function DownloadJob.start(opts)
             return
         end
         local progress = readProgress(job.progress_path)
-        if progress and progress.done ~= job.progress.done then
+        if progress and (progress.done ~= job.progress.done
+            or progress.failed ~= job.progress.failed
+            or progress.resting_until ~= job.progress.resting_until)
+        then
             job.progress = progress
             job.idle = 0
             notify(DownloadJob.status())
+        elseif job.progress.resting_until > os.time() then
+            -- Đang tạm nghỉ (có thể lâu hơn stall_timeout): không phải bị treo.
+            job.idle = 0
         else
             job.idle = job.idle + DownloadJob.poll_interval
         end

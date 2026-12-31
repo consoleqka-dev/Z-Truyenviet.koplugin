@@ -117,6 +117,43 @@ function Storage:getDownloadProgressPath()
     return ffiutil.joinPath(self.cache_dir, "download.progress")
 end
 
+-- Lượt tải chương bị tạm dừng (hoặc dừng vì trang web chặn), để "Tải tiếp".
+-- Để ở file riêng: danh sách chương dài, không nên ghi lại mỗi lần lưu cài đặt.
+function Storage:getPausedStore()
+    self:initialize()
+    if not self.paused_store then
+        self.paused_store = LuaSettings:open(
+            ffiutil.joinPath(DataStorage:getSettingsDir(), "truyenviet_paused.lua")
+        )
+    end
+    return self.paused_store
+end
+
+-- { [khóa truyện] = { source_id, story, chapters, remaining, saved_at } }
+function Storage:getPausedDownloads()
+    local downloads = self:getPausedStore():readSetting("downloads")
+    return type(downloads) == "table" and downloads or {}
+end
+
+function Storage:savePausedDownload(key, entry)
+    local downloads = self:getPausedDownloads()
+    downloads[key] = entry
+    local store = self:getPausedStore()
+    store:saveSetting("downloads", downloads)
+    store:flush()
+end
+
+function Storage:removePausedDownload(key)
+    local downloads = self:getPausedDownloads()
+    if downloads[key] == nil then
+        return
+    end
+    downloads[key] = nil
+    local store = self:getPausedStore()
+    store:saveSetting("downloads", downloads)
+    store:flush()
+end
+
 function Storage:clearCoverCacheDir()
     local dir = self:getCoverCacheDir()
     local ok = pcall(function()

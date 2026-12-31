@@ -836,6 +836,18 @@ function Browser:showRoot(reader_closed)
         })
     end
 
+    -- Luôn có mục này: trang chủ dựng một lần, còn lượt tải bị tạm dừng sau đó.
+    table.insert(items, {
+        text = "⤓ Tải nền",
+        mandatory_func = function()
+            return self:downloadSummary()
+        end,
+        callback = function()
+            self:showDownloads()
+            return true
+        end,
+    })
+
     table.insert(items, {
         text = "Tìm trên tất cả nguồn",
         mandatory_func = function()
@@ -3188,50 +3200,215 @@ local function isReading()
 end
 
 local function downloadJobText(status)
+    local DownloadJob = require("truyenviet/download_job")
     return string.format(
-        "⤓ %s %d/%d",
+        "⤓ %s %d/%d%s",
         Util.shorten(status.title, 24),
         status.done or 0,
-        status.total or 0
+        status.total or 0,
+        DownloadJob.stateText and DownloadJob.stateText(status) or ""
     )
 end
 
--- Đang có việc tải nền: hỏi hủy (mỗi lúc chỉ một việc).
+local function downloadKey(source, story)
+    return tostring(source.id) .. ":" .. tostring(story.url)
+end
+
+-- Giữ lại phần chưa tải của lượt bị tạm dừng hay bị chặn để "Tải tiếp", gộp với
+-- phần đã giữ trước đó của cùng truyện. Trả về số chương còn lại (0 thì bỏ mục).
+function Browser:keepPausedDownload(source, story, chapters, total)
+    local key = downloadKey(source, story)
+    local saved = (Storage:getPausedDownloads() or {})[key]
+    local merged, seen = {}, {}
+    for _, list in ipairs({ chapters or {}, saved and saved.chapters or {} }) do
+        for _, chapter in ipairs(list) do
+            local id = chapter.url or chapter
+            if not seen[id] then
+                seen[id] = true
+                table.insert(merged, chapter)
+            end
+        end
+    end
+    local pending = ChapterDownloader:listPending(source, story, merged)
+    if #pending == 0 then
+        Storage:removePausedDownload(key)
+        return 0
+    end
+    Storage:savePausedDownload(key, {
+        source_id = source.id,
+        story = Util.plainData(story),
+        chapters = Util.plainData(pending),
+        remaining = #pending,
+        total = math.max(total or 0, saved and saved.total or 0, #merged),
+        saved_at = os.time(),
+    })
+    return #pending
+end
+
+function Browser:resumePausedDownload(key)
+    local entry = (Storage:getPausedDownloads() or {})[key]
+    if not entry then
+        return
+    end
+    local source = SourceRegistry:get(entry.source_id)
+    if not source then
+        showError("Không còn nguồn của lượt tải này: " .. tostring(entry.source_id))
+        return
+    end
+    local pending = ChapterDownloader:listPending(source, entry.story, entry.chapters)
+    if #pending == 0 then
+        Storage:removePausedDownload(key)
+        Windows.refreshLive()
+        UIManager:show(InfoMessage:new{ text = "Các chương này đã tải đủ." })
+        return
+    end
+    local already_downloaded = math.max((entry.total or 0) - #pending, 0)
+    self:downloadChapters(nil, { story = entry.story }, source, pending, already_downloaded, true)
+end
+
+function Browser:downloadSummary()
+    local DownloadJob = package.loaded["truyenviet/download_job"]
+    local status = DownloadJob and DownloadJob.status()
+    if status then
+        return string.format(
+            "%d/%d%s",
+            status.done or 0,
+            status.total or 0,
+            (status.resting_until or 0) > 0 and " · tạm nghỉ" or ""
+        )
+    end
+    local count, remaining = 0, 0
+    for _, entry in pairs(Storage:getPausedDownloads() or {}) do
+        count = count + 1
+        remaining = entry.remaining or 0
+    end
+    if count == 0 then
+        return ""
+    elseif count == 1 then
+        return string.format("tạm dừng, còn %d", remaining)
+    end
+    return string.format("%d truyện tạm dừng", count)
+end
+
+function Browser:showPausedDownloads()
+    local downloads = Storage:getPausedDownloads() or {}
+    local keys = {}
+    for key in pairs(downloads) do
+        table.insert(keys, key)
+    end
+    if #keys == 0 then
+        UIManager:show(InfoMessage:new{ text = "Không có lượt tải nào đang chạy hay tạm dừng." })
+        return
+    end
+    table.sort(keys, function(left, right)
+        return (downloads[left].saved_at or 0) > (downloads[right].saved_at or 0)
+    end)
+    local dialog
+    local rows = {}
+    for _, key in ipairs(keys) do
+        local entry = downloads[key]
+        table.insert(rows, {
+            {
+                text = string.format(
+                    "▶ %s (còn %d)",
+                    Util.shorten(tostring(entry.story and entry.story.title or ""), 20),
+                    entry.remaining or 0
+                ),
+                callback = function()
+                    UIManager:close(dialog)
+                    self:resumePausedDownload(key)
+                end,
+            },
+            {
+                text = "Bỏ",
+                callback = function()
+                    UIManager:close(dialog)
+                    Storage:removePausedDownload(key)
+                    Windows.refreshLive()
+                end,
+            },
+        })
+    end
+    table.insert(rows, {
+        {
+            text = "Đóng",
+            callback = function()
+                UIManager:close(dialog)
+            end,
+        },
+    })
+    dialog = ButtonDialog:new{
+        title = "Lượt tải đang tạm dừng. Chọn truyện để tải tiếp.",
+        buttons = rows,
+    }
+    UIManager:show(dialog)
+end
+
+function Browser:showDownloads()
+    if not self:showDownloadJobDialog() then
+        self:showPausedDownloads()
+    end
+end
+
+-- Đang có việc tải nền: xem tiến độ, tạm dừng hoặc hủy (mỗi lúc chỉ một việc).
+-- Trả về hộp thoại đã mở, hoặc false nếu không có việc nào.
 function Browser:showDownloadJobDialog()
     local DownloadJob = require("truyenviet/download_job")
     local status = DownloadJob.status()
     if not status then
         return false
     end
-    local dialog
-    dialog = ButtonDialog:new{
-        title = string.format(
-            "Đang tải nền \"%s\": %d/%d %s.\nMỗi lúc chỉ tải nền một truyện hoặc một file.",
+    local lines = {
+        string.format(
+            "Đang tải nền \"%s\": %d/%d %s.",
             tostring(status.title or ""),
             status.done or 0,
             status.total or 0,
             status.unit or "chương"
         ),
-        buttons = {
-            {
-                {
-                    text = "Hủy tải nền",
-                    callback = function()
-                        UIManager:close(dialog)
-                        DownloadJob.cancel("cancelled")
-                    end,
-                },
-                {
-                    text = "Đóng",
-                    callback = function()
-                        UIManager:close(dialog)
-                    end,
-                },
-            },
+    }
+    if (status.failed or 0) > 0 then
+        table.insert(lines, string.format("Lỗi %d chương.", status.failed))
+    end
+    if (status.resting_until or 0) > 0 then
+        table.insert(lines, string.format(
+            "Trang web đang chặn vì tải quá nhanh: đang tạm nghỉ, %s sẽ tự tải tiếp.",
+            os.date("%H:%M", status.resting_until)
+        ))
+    end
+    table.insert(lines, "Mỗi lúc chỉ tải nền một truyện hoặc một file.")
+
+    local dialog
+    local row = {
+        {
+            text = "Hủy tải nền",
+            callback = function()
+                UIManager:close(dialog)
+                DownloadJob.cancel("cancelled")
+            end,
         },
     }
+    if status.pausable then
+        table.insert(row, {
+            text = "Tạm dừng",
+            callback = function()
+                UIManager:close(dialog)
+                DownloadJob.pause()
+            end,
+        })
+    end
+    table.insert(row, {
+        text = "Đóng",
+        callback = function()
+            UIManager:close(dialog)
+        end,
+    })
+    dialog = ButtonDialog:new{
+        title = table.concat(lines, "\n"),
+        buttons = { row },
+    }
     UIManager:show(dialog)
-    return true
+    return dialog
 end
 
 -- Hộp hỏi gộp file như trước; đang đọc thì chỉ báo nhỏ để không cắt ngang.
@@ -3242,6 +3419,21 @@ function Browser:onChaptersDownloaded(view, source, story, result, already_downl
         view:updateItems()
     end
     local total_count = result.downloaded + (already_downloaded or 0)
+
+    if result.blocked then
+        local text = string.format(
+            "Trang web vẫn đang chặn nên đã dừng tải \"%s\".\nĐã tải %d chương, còn %d chương chưa tải.",
+            tostring(story.title or ""),
+            result.downloaded,
+            result.remaining or 0
+        )
+        if #result.errors > 0 then
+            text = text .. string.format("\nLỗi %d chương.", #result.errors)
+        end
+        text = text .. "\nĐợi một lúc rồi tải tiếp: màn hình chính Truyện Việt → Tải nền."
+        UIManager:show((isReading() and Notification or InfoMessage):new{ text = text })
+        return
+    end
 
     if isReading() then
         local text = string.format("Đã tải xong %d chương: %s", result.downloaded, tostring(story.title or ""))
@@ -3290,7 +3482,7 @@ end
 
 -- Tải trong tiến trình con: giao diện không bị chặn, đọc truyện khác được.
 -- Trả về false nếu không chạy nền được (người gọi dùng cách cũ).
-function Browser:startDownloadJob(view, source, story, chapters, already_downloaded)
+function Browser:startDownloadJob(view, source, story, chapters, already_downloaded, resumed)
     local DownloadJob = require("truyenviet/download_job")
     if not DownloadJob.isAvailable() then
         return false
@@ -3301,6 +3493,36 @@ function Browser:startDownloadJob(view, source, story, chapters, already_downloa
     local indicator = FloatingProgress:new{
         text = downloadJobText({ title = title, done = 0, total = #chapters }),
     }
+    local shown_rest = 0
+    local rest_dialog
+    local function closeRestDialog()
+        -- Người dùng có thể đã tự đóng: đóng lần nữa làm màn e-ink chớp thừa.
+        if rest_dialog and (not UIManager.isWidgetShown or UIManager:isWidgetShown(rest_dialog)) then
+            UIManager:close(rest_dialog)
+        end
+        rest_dialog = nil
+    end
+    -- Bắt đầu tạm nghỉ thì mở hộp thoại một lần để có thể tạm dừng ngay; đang
+    -- đọc thì chỉ báo nhỏ.
+    local function syncRest(status)
+        local resting_until = status.resting_until or 0
+        if resting_until == 0 then
+            closeRestDialog()
+        elseif resting_until ~= shown_rest then
+            shown_rest = resting_until
+            closeRestDialog()
+            if isReading() then
+                UIManager:show(Notification:new{
+                    text = string.format(
+                        "Trang web đang chặn, tạm nghỉ tải đến %s.",
+                        os.date("%H:%M", resting_until)
+                    ),
+                })
+            else
+                rest_dialog = self:showDownloadJobDialog() or nil
+            end
+        end
+    end
     local function syncIndicator(status)
         if not status then
             indicator:hide()
@@ -3312,10 +3534,20 @@ function Browser:startDownloadJob(view, source, story, chapters, already_downloa
         else
             indicator:show()
         end
+        syncRest(status)
+    end
+    local function refreshView()
+        if view and view.updateItems and not view._truyenviet_closed and not view._truyenviet_hidden then
+            view:updateItems()
+        end
+        Windows.refreshLive()
     end
 
+    local key = downloadKey(source, story)
+    local total = #chapters + (already_downloaded or 0)
     local started, reason = DownloadJob.start{
-        key = tostring(source.id) .. ":" .. tostring(story.url),
+        key = key,
+        pausable = true,
         title = title,
         total = #chapters,
         progress_path = Storage:getDownloadProgressPath(),
@@ -3331,14 +3563,33 @@ function Browser:startDownloadJob(view, source, story, chapters, already_downloa
         on_poll = syncIndicator,
         on_done = function(ok, result, err)
             indicator:hide()
+            closeRestDialog()
             if err == "exit" then
                 return
             end
             if not ok then
-                if err == "cancelled" then
-                    if view and view.updateItems and not view._truyenviet_closed and not view._truyenviet_hidden then
-                        view:updateItems()
+                if err == "paused" then
+                    local remaining = self:keepPausedDownload(source, story, chapters, total)
+                    refreshView()
+                    local text = string.format("Đã tạm dừng tải: %s (còn %d chương).", title, remaining)
+                    if isReading() or remaining == 0 then
+                        UIManager:show(Notification:new{ text = text })
+                    else
+                        UIManager:show(ConfirmBox:new{
+                            text = text .. "\nTải tiếp sau: màn hình chính Truyện Việt → Tải nền.",
+                            ok_text = "Tải tiếp",
+                            cancel_text = "Để sau",
+                            ok_callback = function()
+                                self:resumePausedDownload(key)
+                            end,
+                        })
                     end
+                elseif err == "cancelled" then
+                    -- Hủy lượt tải tiếp nghĩa là không cần phần đã giữ nữa.
+                    if resumed then
+                        Storage:removePausedDownload(key)
+                    end
+                    refreshView()
                     UIManager:show(Notification:new{ text = "Đã hủy tải nền: " .. title })
                 else
                     ChapterDownloader:cleanupPartials(source, story, chapters)
@@ -3356,6 +3607,12 @@ function Browser:startDownloadJob(view, source, story, chapters, already_downloa
                 G_reader_settings:addDocument(result.first_path)
                 G_reader_settings:flush()
             end
+            if result.blocked then
+                self:keepPausedDownload(source, story, chapters, total)
+            elseif (Storage:getPausedDownloads() or {})[key] then
+                self:keepPausedDownload(source, story, {}, total)
+            end
+            Windows.refreshLive()
             self:onChaptersDownloaded(view, source, story, result, already_downloaded)
         end,
     }
@@ -3375,7 +3632,8 @@ function Browser:downloadChapters(
     page_data,
     source,
     chapters,
-    already_downloaded
+    already_downloaded,
+    resumed
 )
     if self:showDownloadJobDialog() then
         return
@@ -3383,7 +3641,7 @@ function Browser:downloadChapters(
     local story = page_data.story
     -- Không bọc Trapper: tiến trình con không được thừa hưởng coroutine nào.
     NetworkMgr:runWhenOnline(function()
-        if self:startDownloadJob(view, source, story, chapters, already_downloaded) then
+        if self:startDownloadJob(view, source, story, chapters, already_downloaded, resumed) then
             return
         end
         Trapper:wrap(function()
@@ -3394,6 +3652,9 @@ function Browser:downloadChapters(
                     ChapterDownloader:cleanupPartials(source, story, chapters)
                     showError("Lỗi tải chương không mong muốn")
                     return
+                end
+                if result.blocked then
+                    self:keepPausedDownload(source, story, chapters, #chapters + (already_downloaded or 0))
                 end
                 self:onChaptersDownloaded(view, source, story, result, already_downloaded)
             end)
