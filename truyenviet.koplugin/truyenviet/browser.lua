@@ -1050,6 +1050,7 @@ function Browser:showRoot(reader_closed)
             text = "Xóa bộ nhớ đệm ảnh bìa",
             callback = function()
                 if Storage:clearCoverCacheDir() then
+                    CoverCache:forgetFailures()
                     UIManager:show(InfoMessage:new{
             title = "Truyện Việt",
             text = "Đã xóa bộ nhớ đệm ảnh bìa." })
@@ -1291,6 +1292,50 @@ function Browser:showSourceMenu(on_return_callback)
     end
 
     view = showView("Đọc truyện", items, on_return_callback)
+end
+
+function Browser:showPageJumpDialog(current_page, total_pages, on_select_page)
+    local dialog
+    local function submit()
+        local page = tonumber(dialog:getInputText())
+        if not page or page % 1 ~= 0 or page < 1 or page > total_pages then
+            UIManager:show(InfoMessage:new{
+                title = "Truyện Việt",
+                text = string.format("Số trang không hợp lệ (cần từ 1 đến %d).", total_pages),
+            })
+            return
+        end
+        UIManager:close(dialog)
+        if page ~= current_page then
+            on_select_page(page)
+        end
+    end
+    dialog = InputDialog:new{
+        title = string.format("Nhảy tới trang (1 - %d)", total_pages),
+        input_hint = tostring(current_page),
+        input_type = "number",
+        buttons = {
+            {
+                {
+                    text = "Hủy",
+                    callback = function()
+                        UIManager:close(dialog)
+                    end,
+                },
+                {
+                    text = "Đi tới",
+                    is_enter_default = true,
+                    callback = submit,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+local function pageRowText(page, total_pages)
+    return string.format("Trang %d / %d (chạm để nhảy trang)", page, total_pages)
 end
 
 function Browser:showSearchDialog(source, on_return_callback, parent_view)
@@ -4115,9 +4160,22 @@ function Browser:buildChapterItems(page_data, source, on_return_callback)
 
     if page_data.total_pages > 1 then
         table.insert(items, {
-            text = string.format("Trang %d / %d", page_data.page, page_data.total_pages),
-            dim = true,
-            select_enabled = false,
+            text = pageRowText(page_data.page, page_data.total_pages),
+            callback = function()
+                self:showPageJumpDialog(page_data.page, page_data.total_pages, function(target_page)
+                    closeAndRun(page_data.view, function()
+                        self:loadStoryPage(
+                            story,
+                            source,
+                            target_page,
+                            on_return_callback,
+                            false,
+                            nil,
+                            sort_mode
+                        )
+                    end)
+                end)
+            end,
         })
     end
     local page_step = ChapterOrder.pageStep(source, sort_mode)
@@ -5205,9 +5263,14 @@ function Browser:showDilibBookList(source, category, page, on_return_callback)
 
         if result.total_pages > 1 then
             table.insert(items, {
-                text = string.format("Trang %d / %d", result.page, result.total_pages),
-                dim = true,
-                select_enabled = false,
+                text = pageRowText(result.page, result.total_pages),
+                callback = function()
+                    self:showPageJumpDialog(result.page, result.total_pages, function(target_page)
+                        closeAndRun(view, function()
+                            self:showDilibBookList(source, category, target_page, on_return_callback)
+                        end)
+                    end)
+                end,
             })
         end
         if page > 1 then
@@ -5307,30 +5370,36 @@ function Browser:showDilibBookDetail(source, book, on_return_callback)
             end,
         })
 
-        -- PDF Download
-        if detail.has_pdf then
-            local book_stub = { title = detail.title, url = book.url }
-            local pdf_name = Util.safeName(detail.title, "book") .. ".pdf"
-            local downloaded, existing_path = Storage:isEbookDownloaded(source, book_stub, pdf_name)
-            table.insert(items, {
-                text = downloaded and "Mở sách PDF" or "Tải sách PDF",
-                mandatory = downloaded and "Đã tải" or (detail.size or ""),
-                callback = function()
-                    if downloaded then
-                        self:openEbookFile(existing_path, function()
+        -- PDF / EPUB Download
+        for _, ebook in ipairs({
+            { format = "pdf", available = detail.has_pdf, size = detail.size },
+            { format = "epub", available = detail.has_epub },
+        }) do
+            if ebook.available then
+                local label = ebook.format:upper()
+                local book_stub = { title = detail.title, url = book.url }
+                local file_name = Util.safeName(detail.title, "book") .. "." .. ebook.format
+                local downloaded, existing_path = Storage:isEbookDownloaded(source, book_stub, file_name)
+                table.insert(items, {
+                    text = (downloaded and "Mở sách " or "Tải sách ") .. label,
+                    mandatory = downloaded and "Đã tải" or (ebook.size or ""),
+                    callback = function()
+                        if downloaded then
+                            self:openEbookFile(existing_path, function()
+                                closeAndRun(view, function()
+                                    self:showDilibBookDetail(source, book, on_return_callback)
+                                end)
+                            end)
+                        else
                             closeAndRun(view, function()
-                                self:showDilibBookDetail(source, book, on_return_callback)
+                                self:downloadDilibEbook(source, book, detail, ebook.format, function()
+                                    self:showDilibBookDetail(source, book, on_return_callback)
+                                end)
                             end)
-                        end)
-                    else
-                        closeAndRun(view, function()
-                            self:downloadDilibPdf(source, book, detail, function()
-                                self:showDilibBookDetail(source, book, on_return_callback)
-                            end)
-                        end)
-                    end
-                end,
-            })
+                        end
+                    end,
+                })
+            end
         end
 
         -- Audio Download
@@ -5405,20 +5474,24 @@ function Browser:showDilibBookDetail(source, book, on_return_callback)
     end)
 end
 
-function Browser:downloadDilibPdf(source, book, detail, on_complete)
+function Browser:downloadDilibEbook(source, book, detail, format, on_complete)
     runOnline(function()
+        local label = format:upper()
         local book_stub = { title = detail.title, url = book.url }
-        local pdf_name = Util.safeName(detail.title, "book") .. ".pdf"
-        local save_path = Storage:getEbookPath(source, book_stub, pdf_name)
+        local file_name = Util.safeName(detail.title, "book") .. "." .. format
+        local save_path = Storage:getEbookPath(source, book_stub, file_name)
 
-        local result, run_err = withLoading("Đang tải PDF " .. detail.title .. "...", function()
+        local result, run_err = withLoading("Đang tải " .. label .. " " .. detail.title .. "...", function()
+            if format == "epub" then
+                return source:downloadEpub(detail, save_path)
+            end
             return source:downloadPdf(detail, save_path)
         end)
 
         if result then
             UIManager:show(ConfirmBox:new{
                 title = "Truyện Việt",
-                text = "Đã tải xong: " .. pdf_name .. "\nMở sách ngay?",
+                text = "Đã tải xong: " .. file_name .. "\nMở sách ngay?",
                 ok_text = "Mở",
                 ok_callback = function()
                     self:openEbookFile(save_path, on_complete)
@@ -5428,7 +5501,7 @@ function Browser:downloadDilibPdf(source, book, detail, on_complete)
             })
         else
             os.remove(save_path .. ".part")
-            showError("Lỗi tải PDF: " .. tostring(run_err), on_complete)
+            showError("Lỗi tải " .. label .. ": " .. tostring(run_err), on_complete)
         end
     end)
 end

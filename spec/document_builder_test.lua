@@ -83,6 +83,9 @@ package.preload["truyenviet/helpers"] = function()
         cleanChapterHtml = function(value)
             return value or ""
         end,
+        hasReadableContent = function(value)
+            return value ~= nil and value ~= ""
+        end,
     }
 end
 

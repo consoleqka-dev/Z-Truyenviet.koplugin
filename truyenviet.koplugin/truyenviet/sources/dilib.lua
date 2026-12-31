@@ -262,8 +262,9 @@ end
 function Source:getCategoryBooks(category, page)
     page = page or 1
     local url = category.url
+    -- Dilib phân trang bằng /page/N; ?page=N bị bỏ qua và trả lại trang 1.
     if page > 1 then
-        url = url .. "?page=" .. page
+        url = url:gsub("/$", "") .. "/page/" .. page
     end
 
     local html, err = Http:get(url)
@@ -274,10 +275,7 @@ function Source:getCategoryBooks(category, page)
     local books = self:parseListing(html)
 
     -- Parse total pages
-    local total_pages = page
-    for p in html:gmatch('[?&]page=(%d+)') do
-        total_pages = math.max(total_pages, tonumber(p) or 1)
-    end
+    local total_pages = math.max(page, tonumber(html:match("<b>Trang%s*</b>%s*%d+%s*/%s*(%d+)")) or 1)
 
     return {
         books = books,
@@ -307,7 +305,9 @@ function Source:getBookDetail(book)
         or html:match('src="([^"]*)"[^>]-class="border"')
 
     -- Parse download links
-    local pdf_download_url = html:match('href="(/download/[^"]+)"')
+    -- PDF là /download/<mã>; EPUB là /download/epub/<mã>.
+    local pdf_download_url = html:match('href="(/download/[^"/]+)"')
+    local epub_download_url = html:match('href="(/download/epub/[^"]+)"')
     local audio_download_url = html:match('href="(/audio/[^"]+)"')
     local audio_size = html:match('Sách Nói %(([^%)]+)%)')
 
@@ -375,6 +375,8 @@ function Source:getBookDetail(book)
         -- Download URLs
         has_pdf = has_pdf,
         pdf_download_url = pdf_download_url and Util.absoluteUrl(self.base_url, pdf_download_url) or nil,
+        has_epub = epub_download_url ~= nil,
+        epub_download_url = epub_download_url and Util.absoluteUrl(self.base_url, epub_download_url) or nil,
         has_audio = has_audio,
         audio_download_url = audio_download_url and Util.absoluteUrl(self.base_url, audio_download_url) or nil,
         audio_src = audio_src and Util.absoluteUrl(self.base_url, audio_src) or nil,
@@ -384,14 +386,80 @@ function Source:getBookDetail(book)
     }
 end
 
--- Download PDF (may go through Google Drive)
-function Source:downloadPdf(detail, save_path)
-    if not detail.pdf_download_url then
-        return nil, "Sách này không có bản PDF để tải"
+local function driveUrlWithId(url)
+    local host = url:match("^https?://([^/?#]+)")
+    if (host == "drive.google.com" or host == "drive.usercontent.google.com" or host == "docs.google.com")
+            and GDrive:extractFileId(url) then
+        return url
+    end
+    return nil
+end
+
+-- Link /download/ của Dilib chỉ chuyển hướng sang Google Drive, trong khi
+-- GDrive:download cần địa chỉ có sẵn ID file.
+function Source:resolveDriveUrl(url)
+    for _ = 1, 5 do
+        local drive_url = driveUrlWithId(url)
+        if drive_url then
+            return drive_url
+        end
+        local _, err, headers = Http:request("GET", url, nil, { ["Referer"] = self.base_url .. "/" }, { redirect = false })
+        local location = headers and (headers["location"] or headers["Location"])
+        if not location then
+            return nil, "Dilib không trả về link Google Drive" .. (err and (": " .. tostring(err)) or "")
+        end
+        url = Util.absoluteUrl(self.base_url, location)
+    end
+    return nil, "Link tải của Dilib chuyển hướng quá nhiều lần"
+end
+
+local EBOOK_MAGIC = { pdf = "%PDF", epub = "PK\3\4" }
+
+-- Drive có thể trả trang HTML (hết hạn mức, khoá quyền) thay cho file sách.
+local function isEbookFile(path, format)
+    local file = io.open(path, "rb")
+    if not file then
+        return false
+    end
+    local head = file:read(1024) or ""
+    file:close()
+    local found = head:find(EBOOK_MAGIC[format], 1, true)
+    if format == "epub" then
+        return found == 1
+    end
+    return found ~= nil
+end
+
+function Source:downloadEbook(url, format, save_path)
+    local label = format:upper()
+    if not url then
+        return nil, "Sách này không có bản " .. label .. " để tải"
     end
 
-    Debug.write("[Dilib] Downloading PDF: " .. detail.pdf_download_url)
-    return GDrive:download(detail.pdf_download_url, save_path)
+    Debug.write("[Dilib] Downloading " .. label .. ": " .. url)
+    local drive_url, resolve_err = self:resolveDriveUrl(url)
+    if not drive_url then
+        return nil, resolve_err
+    end
+
+    local path, err = GDrive:download(drive_url, save_path)
+    if not path then
+        return nil, err
+    end
+    if not isEbookFile(path, format) then
+        os.remove(path)
+        return nil, "Google Drive không trả về file " .. label .. " (có thể file bị giới hạn hoặc quá tải)"
+    end
+    return path
+end
+
+-- Download PDF (may go through Google Drive)
+function Source:downloadPdf(detail, save_path)
+    return self:downloadEbook(detail.pdf_download_url, "pdf", save_path)
+end
+
+function Source:downloadEpub(detail, save_path)
+    return self:downloadEbook(detail.epub_download_url, "epub", save_path)
 end
 
 -- Download audio MP3

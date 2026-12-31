@@ -12,7 +12,17 @@ local CoverCache = {
     max_prefetch = 10,
     prefetch_concurrency = 4,
     prefetch_deadline = 15,
+    -- Bìa hỏng trong phiên này (địa chỉ -> lý do), để không tải lại mỗi lần mở.
+    failed_urls = {},
 }
+
+-- Chỉ những mã này chắc chắn là ảnh không lấy được. Mất mạng, hết giờ, 429,
+-- 5xx hay trang chặn bot có thể khỏi ở lần sau nên không ghi nhớ.
+local PERMANENT_STATUS = { [400] = true, [403] = true, [404] = true, [410] = true }
+
+function CoverCache:forgetFailures()
+    self.failed_urls = {}
+end
 
 function CoverCache:get(story)
     if not story.cover_url or story.cover_url == "" then
@@ -75,17 +85,25 @@ function CoverCache:download(story, source, override)
     -- trước khi gửi request (chỉ encode dấu cách, giữ nguyên phần còn lại vì
     -- URL này thường đã encode sẵn các ký tự khác).
     local request_url = ((override and override.url) or story.cover_url):gsub(" ", "%%20")
+    if self.failed_urls[request_url] then
+        return nil, self.failed_urls[request_url]
+    end
 
     -- Trong pool copas: không retry nhiều và không fallback curl (io.popen
     -- chặn cả vòng lặp copas).
     local opts = override and override.opts or (AsyncPool.inPoolThread()
         and { timeout = 10, max_retries = 1, no_curl = true } or nil)
-    local content, err, response_headers = Http:requestAsync("GET", request_url, nil, headers, opts)
+    local content, err, response_headers, status_code =
+        Http:requestAsync("GET", request_url, nil, headers, opts)
     if not content then
+        if PERMANENT_STATUS[status_code] and not tostring(err):find("Cloudflare", 1, true) then
+            self.failed_urls[request_url] = err or "Không tải được ảnh bìa"
+        end
         return nil, err
     end
     if not ImageUtils:isSupported(response_headers, content) then
-        return nil, "Máy chủ không trả về ảnh bìa hợp lệ"
+        self.failed_urls[request_url] = "Máy chủ không trả về ảnh bìa hợp lệ"
+        return nil, self.failed_urls[request_url]
     end
 
     local extension = ImageUtils:detectExtension(

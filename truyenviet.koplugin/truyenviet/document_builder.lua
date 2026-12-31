@@ -58,6 +58,12 @@ function DocumentBuilder:getExistingPath(source, story, chapter, is_temp)
 end
 
 function DocumentBuilder:buildText(source, story, chapter, payload, is_temp)
+    local body = Util.cleanChapterHtml(payload.content or "")
+    if not Util.hasReadableContent(body) then
+        -- Lưu tệp trống thì lần sau chương bị coi là đã tải.
+        return nil, "Trang trả về chương trống nên không lưu"
+    end
+
     local path
     if is_temp then
         path = self:getTempPath(source, story, chapter) or Storage:getChapterPath(source, story, chapter)
@@ -137,7 +143,7 @@ function DocumentBuilder:buildText(source, story, chapter, payload, is_temp)
         Util.escapeHtml(title),
         Util.escapeHtml(title),
         Util.escapeHtml(payload.url or chapter.url),
-        Util.cleanChapterHtml(payload.content or "")
+        body
     )
 
     local ok, write_err = file:write(html)

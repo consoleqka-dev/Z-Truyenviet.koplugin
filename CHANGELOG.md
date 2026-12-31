@@ -1,3 +1,19 @@
+## 3.19.26 (BUILD-1431) - 2026-12-31
+
+### Features
+- **Nguồn mới TruyenQQKo** (truyenqqko.com), tách riêng khỏi TruyenQQ.
+- **Dilib:** tải được sách EPUB bên cạnh PDF.
+- **Mục lục nhiều trang:** chạm dòng "Trang x / y" để nhảy tới trang bất kỳ.
+- **Ảnh bìa lỗi** được nhớ lại, không tải lại mỗi lần mở; "Xóa bộ nhớ đệm ảnh bìa" sẽ thử lại.
+- **Mạng:** curl dự phòng bỏ cuộc khi đường truyền đứng; nhận biết trang chặn bot của Cloudflare chính xác hơn.
+
+### Bug Fixes
+- **Dualeo:** đọc theo địa chỉ và cách lấy dữ liệu mới của trang.
+- **Dilib:** chuyển trang không còn lặp lại trang 1; nút tải sách PDF chạy lại được.
+- **HaccBL:** truyện có mục lục nhiều trang hiện đủ chương.
+- **TruyenDich:** không còn lưu chương trống.
+- **TruyenQQ:** chương bị khóa được báo rõ là phải đăng nhập trên web.
+
 ## 3.19.25 (BUILD-1430) - 2026-12-31
 
 ### Bug Fixes

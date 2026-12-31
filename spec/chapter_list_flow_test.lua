@@ -709,4 +709,70 @@ do
         "nút khi lỗi: " .. labels(dialog))
 end
 
+-- Mục lục nhiều trang: chạm dòng "Trang x / y" để nhảy tới trang bất kỳ.
+do
+    local InputDialog = require("ui/widget/inputdialog")
+    local typed
+    InputDialog.getInputText = function() return typed end
+    InputDialog.onShowKeyboard = function() end
+
+    local story_j = { source_id = "src", url = "https://a.test/j", title = "J" }
+    Storage.getHistory = function() return {} end
+    local items = Browser:buildChapterItems({ story = story_j, chapters = chapterList(3),
+        page = 1, total_pages = 5 }, source, function() end)
+    local row
+    for _, item in ipairs(items) do
+        if item.text == "Trang 1 / 5 (chạm để nhảy trang)" then row = item end
+    end
+    check(row ~= nil, "có dòng nhảy trang")
+
+    local opened
+    local load_page = Browser.loadStoryPage
+    Browser.loadStoryPage = function(_, _, _, page) opened = page end
+    row.callback()
+    local dialog = lastView()
+    local go = dialog.buttons[1][2]
+
+    typed = "9"
+    go.callback()
+    flush()
+    check(opened == nil and not dialog._closed_by_uimanager, "số ngoài khoảng thì giữ hộp nhập")
+    check(lastView().text == "Số trang không hợp lệ (cần từ 1 đến 5).", "báo số trang sai")
+
+    typed = "4"
+    go.callback()
+    flush()
+    check(dialog._closed_by_uimanager and opened == 4, "mở đúng trang đã nhập")
+    Browser.loadStoryPage = load_page
+end
+
+-- Sách Dilib có cả PDF lẫn EPUB thì hiện hai mục tải riêng.
+do
+    local function detailLabels(has_pdf, has_epub)
+        local ebook_source = {
+            id = "dilib",
+            name = "Dilib",
+            kind = "ebook",
+            getBookDetail = function()
+                return { title = "Sách", genres = {}, has_pdf = has_pdf, has_epub = has_epub }
+            end,
+        }
+        Storage.isEbookDownloaded = function() return false end
+        Browser:showDilibBookDetail(ebook_source, { title = "Sách", url = "https://a.test/s" }, function() end)
+        flush()
+        local texts = {}
+        for _, item in ipairs(lastView().item_table) do
+            table.insert(texts, item.text)
+        end
+        return table.concat(texts, "|")
+    end
+    online = true
+    require("truyenviet/helpers").safeName = function(name) return name end
+    local both = detailLabels(true, true)
+    check(both:find("Tải sách PDF|Tải sách EPUB", 1, true) ~= nil, "mục tải PDF và EPUB: " .. both)
+    local epub_only = detailLabels(false, true)
+    check(epub_only:find("Tải sách EPUB", 1, true) ~= nil and not epub_only:find("PDF", 1, true),
+        "sách chỉ có EPUB: " .. epub_only)
+end
+
 print(string.format("chapter_list_flow_test: %d checks passed", tests_run))

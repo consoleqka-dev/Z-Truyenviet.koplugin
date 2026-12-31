@@ -338,7 +338,8 @@ function Source:parseStoryPage(html, story, page)
     if #chapters == 0 then
         for anchor_attrs, anchor_html in html:gmatch("<a([^>]*)>([%s%S]-)</a>") do
             local href = Util.getAttribute(anchor_attrs, "href")
-            if href and (href:find("/chapter") or href:find("/chuong")) and not href:find("#") then
+            if href and (href:find("/chapter") or href:find("/chuong")) and not href:find("#")
+                and not href:find("/chapter/page/", 1, true) then
                 local title = anchor_html:match(
                     '<h3[^>]*>([%s%S]-)</h3>'
                 ) or anchor_html
@@ -358,7 +359,8 @@ function Source:parseStoryPage(html, story, page)
         for anchor_attrs, anchor_html in html:gmatch("<a([^>]*)>([%s%S]-)</a>") do
             local href = Util.getAttribute(anchor_attrs, "href")
             local class_attr = Util.getAttribute(anchor_attrs, "class") or ""
-            if href and (href:find("/chapter") or class_attr:find("chapter")) and not href:find("#") then
+            if href and (href:find("/chapter") or class_attr:find("chapter")) and not href:find("#")
+                and not href:find("/chapter/page/", 1, true) then
                 local title = anchor_html:match(
                     '<h3[^>]-class="[^"]*uk%-link%-heading[^"]*"[^>]*>([%s%S]-)</h3>'
                 ) or anchor_html
@@ -374,7 +376,11 @@ function Source:parseStoryPage(html, story, page)
         end
     end
 
-    local total_pages = Util.maxPage(html, 1)
+    -- Mục lục phân trang dạng /chapter/page/N/, khác mẫu mà Util.maxPage nhận.
+    local total_pages = 1
+    for page_number in html:gmatch("/chapter/page/(%d+)") do
+        total_pages = math.max(total_pages, tonumber(page_number) or 1)
+    end
 
     story.details = self:parseStoryDetails(html)
     return {
@@ -385,17 +391,48 @@ function Source:parseStoryPage(html, story, page)
     }
 end
 
+-- Truyện dài hơn ngưỡng này thì giữ phân trang, tránh gửi quá nhiều yêu cầu một lúc.
+local MAX_MERGED_PAGES = 20
+
+local function storyPageUrl(story, page)
+    if page > 1 then
+        return Util.withTrailingSlash(story.url) .. "chapter/page/" .. page .. "/"
+    end
+    return story.url
+end
+
 function Source:getStoryPage(story, page)
     page = page or 1
-    local url = story.url
-    if page > 1 then
-        url = Util.withTrailingSlash(url) .. "chapter/page/" .. page .. "/"
-    end
-    local html, err = Http:get(url, requestHeaders())
+    local html, err = Http:get(storyPageUrl(story, page), requestHeaders())
     if not html then
         return nil, err
     end
-    return self:parseStoryPage(html, story, page)
+    local result = self:parseStoryPage(html, story, page)
+    if page > 1 or result.total_pages <= 1 or result.total_pages > MAX_MERGED_PAGES then
+        return result
+    end
+
+    local details = story.details
+    local chapters = {}
+    for _, chapter in ipairs(result.chapters) do
+        table.insert(chapters, chapter)
+    end
+    for next_page = 2, result.total_pages do
+        local next_html = Http:get(storyPageUrl(story, next_page), requestHeaders())
+        local next_result = next_html and self:parseStoryPage(next_html, story, next_page)
+        -- Thông tin truyện lấy theo trang 1, không để trang sau ghi đè.
+        story.details = details
+        if not next_result or #next_result.chapters == 0 then
+            -- Thiếu một trang thì giữ nguyên phân trang để người dùng tự mở.
+            return result
+        end
+        for _, chapter in ipairs(next_result.chapters) do
+            table.insert(chapters, chapter)
+        end
+    end
+    result.chapters = Util.uniqueBy(chapters, "url")
+    result.total_pages = 1
+    return result
 end
 
 local function base64_decode(data)

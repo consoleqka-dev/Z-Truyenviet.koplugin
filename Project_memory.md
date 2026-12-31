@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.25` (`BUILD-1430`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.26` (`BUILD-1431`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (repo gốc của fork, không push); OTA đọc từ `origin`. Xem `AGENTS.md` |
@@ -469,6 +469,12 @@ flowchart TD
 - **Nguyên nhân:** `updater.lua` giữ 5 địa chỉ của repo `magicxlll` từ lúc fork. Repo gốc mà ra phiên bản cao hơn thì bấm cập nhật sẽ cài đè mất toàn bộ phần riêng của fork.
 - **Sửa:** đổi cả 5 địa chỉ sang `consoleqka-dev` (repo công khai); `spec/updater_test.lua` kiểm từng địa chỉ.
 - **Bài học:** fork có updater riêng phải đổi nguồn cập nhật ngay khi tách. Máy đang chạy bản cũ cần cài tay một lần thì mới đọc địa chỉ mới.
+
+### 4.66. Lấy nâng cấp từ bản gốc và sửa nguồn hỏng (BUILD-1431)
+- **Nguồn gốc:** đối chiếu `hashi173/truyenviet.koplugin`; chỉ chuyển từng phần (API Dualeo, mục lục HaccBL, giới hạn curl, nhảy trang, nhớ bìa lỗi, header `cf-mitigated`, EPUB Dilib), không merge cả repo.
+- **Dilib:** `?page=N` bị trang bỏ qua, phải dùng `/page/N`. Link `/download/...` chỉ chuyển hướng sang Google Drive nên `GDrive:download` không tìm được ID file; phải theo chuyển hướng lấy link Drive trước, rồi kiểm tra đầu file vì Drive có thể trả trang HTML.
+- **TruyenDich:** trang trả chương trống (nội dung bị mã hóa) thì báo lỗi, không lưu file.
+- **Bài học:** nút tải còn hiện không có nghĩa là tải được; khi trang đổi cách phân phối file, test cả đường đi từ link trên trang tới byte đầu của file.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

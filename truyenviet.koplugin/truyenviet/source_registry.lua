@@ -6,6 +6,7 @@ local SourceRegistry = {}
 local BUILTIN_SOURCES = {
     require("truyenviet/sources/truyenfull"),
     require("truyenviet/sources/truyenqq"),
+    require("truyenviet/sources/truyenqqko"),
     require("truyenviet/sources/dualeo"),
     require("truyenviet/sources/truyendich"),
     require("truyenviet/sources/cbunu"),

@@ -60,6 +60,17 @@ function Util.trim(value)
     return tostring(value):match("^%s*(.-)%s*$")
 end
 
+-- Nội dung chương truyện chữ có gì để đọc không: ảnh, hoặc chữ sau khi bỏ thẻ.
+-- Trang mã hoá/khoá nội dung thường trả về vài thẻ rỗng.
+function Util.hasReadableContent(html)
+    html = tostring(html or "")
+    if html:find("<img[%s/]") then
+        return true
+    end
+    local text = Util.stripTags(html):gsub("&nbsp;", " "):gsub("\194\160", " ")
+    return Util.trim(text) ~= ""
+end
+
 -- Rút gọn chuỗi UTF-8 còn tối đa `limit` ký tự, thêm "…" khi bị cắt.
 function Util.shorten(value, limit)
     local text = tostring(value or "")

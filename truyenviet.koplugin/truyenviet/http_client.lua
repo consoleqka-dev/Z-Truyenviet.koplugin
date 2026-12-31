@@ -191,16 +191,30 @@ local function safeLogPreview(content, response_headers, max_len)
     return content:sub(1, max_len)
 end
 
-local function isCloudflare(content)
+-- Trang chặn bot không phải lúc nào cũng có dấu hiệu trong body, nhưng
+-- Cloudflare luôn gắn header cf-mitigated: challenge.
+local function isCloudflare(content, response_headers)
+    local mitigated = response_headers
+        and (response_headers["cf-mitigated"] or response_headers["CF-Mitigated"])
+    if mitigated and tostring(mitigated):lower():find("challenge", 1, true) then
+        return true
+    end
     if content and (content:find("window._cf_chl_opt", 1, true) or content:find('id="challenge%-error%-text"', 1, true) or content:find("<title>Just a moment...</title>", 1, true)) then
         return true
     end
     return false
 end
 
+-- Bỏ cuộc khi không kết nối được sau 15 giây hoặc đường truyền đứng 30 giây.
+-- Không dùng --max-time để file lớn trên mạng chậm vẫn tải xong.
+local CURL_LIMITS = "--connect-timeout 15 --speed-limit 100 --speed-time 30"
+local CURL_EXIT_MARK = "__tvexit:"
+-- 18: nhận thiếu dữ liệu, 28: hết thời gian chờ.
+local CURL_TRUNCATED_EXITS = { ["18"] = true, ["28"] = true }
+
 local function curlFallback(method, url, request_headers)
     local function runCurl(extra_args)
-        local curl_cmd = "curl -skSL" .. (extra_args and (" " .. extra_args) or "")
+        local curl_cmd = "curl -skSL " .. CURL_LIMITS .. (extra_args and (" " .. extra_args) or "")
         if method and method:upper() ~= "GET" then
             curl_cmd = curl_cmd .. string.format(' -X %s', method)
         end
@@ -212,12 +226,22 @@ local function curlFallback(method, url, request_headers)
             local clean_v = tostring(v):gsub("[\r\n]", " "):gsub("'", "'\\''")
             curl_cmd = curl_cmd .. string.format(" -H '%s: %s'", clean_k, clean_v)
         end
-        curl_cmd = curl_cmd .. string.format(" '%s'", url:gsub("'", "'\\''"))
+        curl_cmd = curl_cmd .. string.format(" '%s'", (url:gsub("'", "'\\''")))
+        -- io.popen của LuaJIT không trả mã thoát nên in kèm vào cuối đầu ra.
+        curl_cmd = curl_cmd .. '; echo "' .. CURL_EXIT_MARK .. '$?"'
 
         local f = io.popen(curl_cmd)
         if not f then return nil end
         local content = f:read("*a")
         f:close()
+        local exit_code = content and content:sub(-32):match(CURL_EXIT_MARK .. "(%d+)\n$")
+        if exit_code then
+            content = content:sub(1, -(#CURL_EXIT_MARK + #exit_code + 2))
+            if CURL_TRUNCATED_EXITS[exit_code] then
+                Debug.write("[HTTP ERROR] curl dừng giữa chừng, mã thoát " .. exit_code)
+                return nil
+            end
+        end
         return content
     end
 
@@ -409,14 +433,14 @@ function HttpClient:request(method, url, body, headers, options)
         end
 
         -- Cloudflare chặn vì gọi quá nhanh: nói rõ để lượt tải biết mà tạm nghỉ.
-        if isCloudflare(error_body) then
+        if isCloudflare(error_body, response_headers) then
             return nil, string.format("Bị chặn bởi Cloudflare (Anti-Bot, HTTP %s)", tostring(numeric_code or code)), response_headers, numeric_code, error_body
         end
         return nil, string.format("Máy chủ trả về HTTP %s", tostring(status or code)), response_headers, numeric_code, error_body
     end
 
     local content = table.concat(sink)
-    if isCloudflare(content) then
+    if isCloudflare(content, response_headers) then
         Debug.write("[HTTP ERROR] Cloudflare challenge detected in 200 OK response")
         return nil, "Bị chặn bởi Cloudflare (Anti-Bot)", response_headers, 403, content
     end
@@ -600,14 +624,14 @@ function HttpClient:requestAsync(method, url, body, headers, opts)
         -- Trả đủ headers/mã/body như HttpClient:request để nguồn xử lý giống nhau
         -- dù request chạy đồng bộ hay được chuyển sang pool.
         -- Cloudflare chặn vì gọi quá nhanh: nói rõ để lượt tải biết mà tạm nghỉ.
-        if isCloudflare(error_body) then
+        if isCloudflare(error_body, response_headers) then
             return nil, string.format("Bị chặn bởi Cloudflare (Anti-Bot, HTTP %s)", tostring(numeric_code or code)), response_headers, numeric_code, error_body
         end
         return nil, string.format("Máy chủ trả về HTTP %s", tostring(status or code)), response_headers, numeric_code, error_body
     end
     
     local content = table.concat(sink)
-    if isCloudflare(content) then
+    if isCloudflare(content, response_headers) then
         Debug.write("[HTTP Async ERROR] Cloudflare challenge detected in 200 OK response")
         return nil, "Bị chặn bởi Cloudflare (Anti-Bot)", response_headers, 403, content
     end

@@ -255,6 +255,12 @@ function Source:parseChapter(html, chapter)
     local temp = html:sub(start_at + 1, end_at - 1)
     temp = temp:gsub("</div>%s*$", "")
     local content = Util.sanitizeContentHtml(temp)
+    if not Util.hasReadableContent(content) then
+        if html:find("mystic%-cipher") then
+            return nil, "Truyendich mã hoá nội dung chương này nên plugin không đọc được"
+        end
+        return nil, "Không lấy được chữ của chương (cấu trúc trang có thể đã đổi)"
+    end
 
     return {
         title = chapter_title or chapter.title,

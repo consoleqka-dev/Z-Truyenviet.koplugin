@@ -10,6 +10,8 @@ local Source = {
     chapter_delay = 2,
     base_url = "https://truyenqq.com.vn",
     reversed_chapters = true,
+    -- Đường dẫn các trang danh sách; nguồn TruyenQQKo dùng bộ đường dẫn khác.
+    paths = { hot = "/truyen-hot", updating = "/truyen-moi", completed = "/truyen-full" },
 }
 
 -- LƯU Ý (12/07/2026): log thực tế cho thấy lỗi "redirect not supported" xảy ra
@@ -22,19 +24,20 @@ local Source = {
 -- endpoint AJAX thật là /frontend/search/search.
 -- Truyện lưu từ tên miền cũ (vd. truyenqqko.com) vẫn phải tải từ đúng tên miền đó:
 -- link chương trên trang là đường dẫn tương đối, và CDN ảnh từ chối Referer khác tên miền.
-local function siteOf(url)
-    return tostring(url or ""):match("^(https?://[^/]+)") or Source.base_url
+-- `fallback` là tên miền của đúng nguồn đang gọi (TruyenQQKo dùng lại các hàm này).
+local function siteOf(url, fallback)
+    return tostring(url or ""):match("^(https?://[^/]+)") or fallback
 end
 
 local function pageHeaders(site)
     return {
-        ["Referer"] = (site or Source.base_url) .. "/",
+        ["Referer"] = site .. "/",
         ["Accept-Language"] = "vi-VN,vi;q=0.9,en;q=0.7",
     }
 end
 
-local function ajaxHeaders()
-    local h = pageHeaders()
+local function ajaxHeaders(site)
+    local h = pageHeaders(site)
     h["X-Requested-With"] = "XMLHttpRequest"
     return h
 end
@@ -45,7 +48,7 @@ end
 local requestHeaders = pageHeaders
 
 function Source:getCoverHeaders()
-    return requestHeaders()
+    return requestHeaders(self.base_url)
 end
 
 function Source:parseSearch(html)
@@ -176,7 +179,7 @@ end
 function Source:fetchSearchMeta(story)
     local html, err = Http:get(
         story.url,
-        requestHeaders(siteOf(story.url)),
+        requestHeaders(siteOf(story.url, self.base_url)),
         { force_luasec = true }
     )
     if not html then
@@ -195,7 +198,7 @@ function Source:search(query)
     local html, err = Http:postForm(
         self.base_url .. "/frontend/search/search",
         { search = query, type = 0 },
-        ajaxHeaders(),
+        ajaxHeaders(self.base_url),
         { force_luasec = true }
     )
     if html then
@@ -205,7 +208,7 @@ function Source:search(query)
     if not stories or #stories == 0 then
         local page_html, page_err = Http:get(
             self.base_url .. "/tim-kiem?s=" .. Util.urlEncode(query),
-            requestHeaders(),
+            requestHeaders(self.base_url),
             { force_luasec = true }
         )
         if not page_html then
@@ -267,11 +270,16 @@ function Source:parseListing(html, page)
 end
 
 -- Các trang danh sách phân trang bằng ?page=N.
-function Source:fetchListing(url, page)
+function Source:pageUrl(url, page)
     if page > 1 then
-        url = url .. "?page=" .. page
+        return url .. "?page=" .. page
     end
-    local html, err = Http:get(url, requestHeaders(), { force_luasec = true })
+    return url
+end
+
+function Source:fetchListing(url, page)
+    url = self:pageUrl(url, page)
+    local html, err = Http:get(url, requestHeaders(self.base_url), { force_luasec = true })
     if not html then
         return nil, err
     end
@@ -288,15 +296,15 @@ function Source:getSection(path, title, page)
 end
 
 function Source:getHot(page)
-    return self:getSection("/truyen-hot", "Truyện hot", page)
+    return self:getSection(self.paths.hot, "Truyện hot", page)
 end
 
 function Source:getUpdating(page)
-    return self:getSection("/truyen-moi", "Truyện mới cập nhật", page)
+    return self:getSection(self.paths.updating, "Truyện mới cập nhật", page)
 end
 
 function Source:getCompleted(page)
-    return self:getSection("/truyen-full", "Truyện đã hoàn thành", page)
+    return self:getSection(self.paths.completed, "Truyện đã hoàn thành", page)
 end
 
 function Source:getGenre(genre, page)
@@ -343,7 +351,7 @@ function Source:parseStoryDetails(html)
 end
 
 function Source:getStoryDetails(story)
-    local html, err = Http:get(story.url, requestHeaders(siteOf(story.url)), { force_luasec = true })
+    local html, err = Http:get(story.url, requestHeaders(siteOf(story.url, self.base_url)), { force_luasec = true })
     if not html then
         return nil, err
     end
@@ -354,7 +362,7 @@ function Source:parseStoryPage(html, story)
     local chapters = {}
     local slug = story.url:match("([^/]+)$") or ""
     local base_slug = slug:match("^(.-)%-%d+%.html$") or slug:match("^(.-)%.html$") or slug
-    local site = siteOf(story.url)
+    local site = siteOf(story.url, self.base_url)
 
     local function addChapter(anchor_attrs, anchor_html)
         local href = Util.getAttribute(anchor_attrs, "href")
@@ -413,7 +421,7 @@ function Source:parseStoryPage(html, story)
 end
 
 function Source:getStoryPage(story)
-    local html, err = Http:get(story.url, requestHeaders(siteOf(story.url)), { force_luasec = true })
+    local html, err = Http:get(story.url, requestHeaders(siteOf(story.url, self.base_url)), { force_luasec = true })
     if not html then
         return nil, err
     end
@@ -421,7 +429,7 @@ function Source:getStoryPage(story)
 end
 
 function Source:parseChapter(html, chapter)
-    local site = siteOf(chapter.url)
+    local site = siteOf(chapter.url, self.base_url)
     local images = {}
     local position = 1
 
@@ -482,6 +490,9 @@ function Source:parseChapter(html, chapter)
     end
 
     if #images == 0 then
+        if html:find("yêu cầu đăng nhập", 1, true) then
+            return nil, "Chương này bị " .. self.name .. " khoá: phải đăng nhập Google trên web mới đọc được"
+        end
         return nil, "Không tìm thấy ảnh của chương (kiểm tra lại tên miền TruyenQQ trong Cài đặt, có thể bạn đã nhập tên miền truyện chữ vào nguồn truyện tranh)"
     end
 
@@ -489,7 +500,7 @@ function Source:parseChapter(html, chapter)
     for heading_attrs, heading_html in html:gmatch("<h1([^>]*)>([%s%S]-)</h1>") do
         local class_name = Util.getAttribute(heading_attrs, "class") or ""
         if class_name:find("detail-title", 1, true) then
-            title = Util.stripTags(heading_html)
+            title = Util.trim((Util.stripTags(heading_html):gsub("%s+", " ")))
             break
         end
     end
@@ -504,7 +515,7 @@ function Source:parseChapter(html, chapter)
 end
 
 function Source:getChapter(chapter)
-    local html, err = Http:get(chapter.url, requestHeaders(siteOf(chapter.url)), { force_luasec = true })
+    local html, err = Http:get(chapter.url, requestHeaders(siteOf(chapter.url, self.base_url)), { force_luasec = true })
     if not html then
         return nil, err
     end

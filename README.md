@@ -3,8 +3,8 @@
 Plugin KOReader thuần Lua đọc truyện chữ & truyện tranh đa nguồn:
 
 - Truyện chữ từ [truyenfull.live](https://truyenfull.live)
-- Truyện tranh từ [truyenqqko.com](https://truyenqqko.com)
-- Truyện tranh từ [dualeotruyenhn.com](https://dualeotruyenhn.com)
+- Truyện tranh từ [truyenqq.com.vn](https://truyenqq.com.vn) (TruyenQQ) và [truyenqqko.com](https://truyenqqko.com) (TruyenQQKo)
+- Truyện tranh từ [dualeotruyen.co.uk](https://dualeotruyen.co.uk)
 - Truyện chữ từ [storya.click](https://storya.click) 
 - Truyện chữ từ [metruyenchuvn.com](https://metruyenchuvn.com) 
 - Truyện chữ & Tranh từ [vireal.vn](https://vireal.vn)
@@ -14,7 +14,7 @@ Plugin KOReader thuần Lua đọc truyện chữ & truyện tranh đa nguồn:
 - Truyện chữ từ [giatocvuongtai.com](https://giatocvuongtai.com)
 - Truyện chữ từ [docln.sbs](https://docln.sbs)
 - Truyện tranh từ [tve-4u.org](https://tve-4u.org)
-- Truyện tranh từ [dilib.vn](https://dilib.vn)
+- Sách PDF/EPUB và sách nói từ [dilib.vn](https://dilib.vn)
 - Truyện chữ từ [mizzya.wordpress.com](https://mizzya.wordpress.com)
 - Truyện chữ từ [metruyenvn.org](https://metruyenvn.org)
 - Truyện chữ từ [aztruyen.top](https://aztruyen.top)
