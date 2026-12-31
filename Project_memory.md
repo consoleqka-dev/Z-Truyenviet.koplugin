@@ -10,7 +10,7 @@ Tài liệu lưu trữ bộ nhớ dự án, tổng hợp kiến trúc, tình tr�
 | :--- | :--- |
 | **Tên Plugin** | `truyenviet` (Hiển thị: *Truyện Việt*) |
 | **Mục tiêu** | Tìm kiếm, duyệt danh mục, tải về và đọc truyện chữ / truyện tranh trực tiếp từ các website truyện Việt Nam trên máy đọc sách chạy KOReader (Kindle, Kobo, Android, v.v.). |
-| **Phiên bản hiện tại** | Codebase: `v3.19.20` (`BUILD-1425`) |
+| **Phiên bản hiện tại** | Codebase: `v3.19.21` (`BUILD-1426`) |
 | **Ngôn ngữ & Runtime** | LuaJIT (tương thích môi trường Lua 5.1/LuaJIT của KOReader) |
 | **Async Engine** | Copas 4.x + LuaSocket + Timerwheel + Binaryheap |
 | **Kho lưu trữ Git** | Push lên `origin` = `consoleqka-dev/Z-Truyenviet.koplugin` (nhánh `main`); `upstream` = `magicxlll/Z-Truyenviet.koplugin` (tác giả gốc, nguồn OTA, không push). Xem `AGENTS.md` |
@@ -437,6 +437,13 @@ flowchart TD
 - **Cách sửa:** `http_client.lua` ghi rõ "Bị chặn bởi Cloudflare" cho cả trang chặn mã 403/503. `chapter_downloader.lua` nghỉ 5/10/15 phút rồi làm lại đúng chương đó, một chương tải được thì tính lại từ đầu; hết lượt trả `blocked`, `remaining`. Chỉ tiến trình con được ngủ. Nguồn đặt `chapter_delay` để giãn nhịp; 5xx thử lại sau 3 và 8 giây.
 - **Tạm dừng:** tiến trình chính kết thúc tiến trình con rồi lưu danh sách chương chưa có file vào `settings/truyenviet_paused.lua`; tải tiếp là tải lại danh sách đó. Tiến trình con gửi `resting_until` qua file tiến độ, và trong lúc nghỉ không bị coi là treo.
 - **Bài học:** gặp chặn thì phải ngừng gọi, không chỉ thử lại từng request. Trang chủ dựng một lần nên mục vào lượt tải phải luôn có sẵn và tự tính lại số liệu.
+
+### 4.61. TruyenQQ đổi giao diện danh sách chương (BUILD-1426)
+
+- **Triệu chứng:** danh sách chương có dòng "Đăng nhập" đứng đầu (truyện có slug chứa "chapter"/"chuong"), còn "Chương 1" biến mất và liên kết của nó đứng đầu dưới tên "Đọc từ đầu".
+- **Nguyên nhân:** trang không còn khối `works-chapter-item`, parser rơi về nhánh quét mọi liên kết chứa slug truyện. Gộp trùng theo URL giữ lại nút "Đọc từ đầu" và bỏ mất chương 1 thật.
+- **Cách sửa:** đọc liên kết trong các khối `item-name`; chỉ 100 chương mới nhất có class `chapter-name`, nên không lọc theo class đó. Bỏ URL có "?" và URL của chính truyện.
+- **Bài học:** kiểm tra parser trên trang thật của cả bộ dài (hơn 100 chương), không chỉ trên fixture. Bản sửa đầu chỉ ra 100/410 chương.
 
 ## 5. Nợ Kỹ thuật & Tồn đọng (Technical Debt)
 

@@ -1,3 +1,8 @@
+## 3.19.21 (BUILD-1426) - 2026-12-31
+
+### Bug Fixes
+- **TruyenQQ:** danh sách chương không còn dòng "Đăng nhập" được báo là chương mới nhất. Chương 1 về đúng cuối danh sách, nên tải theo thứ tự "Cũ → mới" bắt đầu từ chương 1 chứ không phải chương 2. File đã tải giữ nguyên tên, không phải tải lại.
+
 ## 3.19.20 (BUILD-1425) - 2026-12-31
 
 ### New Features

@@ -235,6 +235,36 @@ local comic_detail = [[
 local comic_page = TruyenQQ:parseStoryPage(comic_detail, comic_story)
 assertEqual(2, #comic_page.chapters, "TruyenQQ filters unrelated chapters")
 
+-- Giao diện mới: mỗi chương là một khối item-name, chỉ các chương mới nhất có
+-- class chapter-name. Nút "Đọc từ đầu" và link đăng nhập cũng trỏ vào đường dẫn
+-- truyện nhưng không phải chương.
+local listed_story = {
+    title = "Manga Demo Chapter",
+    url = "https://truyenqq.com.vn/demo-tung-chapter",
+}
+local listed_page = TruyenQQ:parseStoryPage([[
+  <a href="/dang-nhap?returnUrl=%2fdemo-tung-chapter" rel="nofollow"> Đăng nhập</a>
+  <a href="/demo-tung-chapter/chapter-1"><span>Đọc từ đầu</span></a>
+  <div id="chapter-list" class="chapter-list">
+    <div class="item-name">
+      <a href="/demo-tung-chapter/chapter-2" class="chapter-name d-block">Chapter 2</a>
+    </div>
+    <div class="item-name">
+      <a href="/demo-tung-chapter/chapter-1">Chapter 1</a>
+    </div>
+  </div>
+]], listed_story)
+assertEqual(2, #listed_page.chapters, "TruyenQQ chapter list only")
+assertEqual("Chapter 2", listed_page.chapters[1].title, "TruyenQQ newest first")
+assertEqual("Chapter 1", listed_page.chapters[2].title, "TruyenQQ keeps chapter 1 last")
+
+local bare_page = TruyenQQ:parseStoryPage([[
+  <a href="/dang-nhap?returnUrl=%2fdemo-tung-chapter"> Đăng nhập</a>
+  <a href="/demo-tung-chapter">Manga Demo Chapter</a>
+  <a href="/demo-tung-chapter/chapter-1">Chapter 1</a>
+]], listed_story)
+assertEqual(1, #bare_page.chapters, "TruyenQQ fallback skips login and story links")
+
 local comic_chapter = [[
   <h1 class="detail-title">Manga Demo - Chapter 2</h1>
   <div id="page_0" class="page-chapter">

@@ -338,23 +338,41 @@ function Source:parseStoryPage(html, story)
     local base_slug = slug:match("^(.-)%-%d+%.html$") or slug:match("^(.-)%.html$") or slug
     local site = siteOf(story.url)
 
-    -- Parse chapter links from works-chapter-item divs (preferred structure)
+    local function addChapter(anchor_attrs, anchor_html)
+        local href = Util.getAttribute(anchor_attrs, "href")
+        local chapter_url = Util.absoluteUrl(site, href)
+        -- Link có "?" (vd. đăng nhập ?returnUrl=<truyện>) và link về chính trang
+        -- truyện không phải chương, kể cả khi tên truyện có chữ "chapter".
+        if not chapter_url or chapter_url == story.url
+            or chapter_url:find("?", 1, true)
+            or not chapter_url:find(base_slug, 1, true) then
+            return
+        end
+        local lurl = chapter_url:lower()
+        if lurl:find("%-chap%-") or lurl:find("chapter") or lurl:find("chuong") then
+            table.insert(chapters, {
+                title = Util.stripTags(anchor_html),
+                url = chapter_url,
+                source_id = self.id,
+                story_url = story.url,
+                kind = self.kind,
+            })
+        end
+    end
+
+    -- Giao diện cũ (các tên miền cũ): mỗi chương một khối works-chapter-item.
     for item_html in html:gmatch('<div[^>]-class="[^"]*works%-chapter%-item[^"]*"[^>]*>([%s%S]-)</div>%s*</div>') do
         for anchor_attrs, anchor_html in item_html:gmatch("<a([^>]*)>([%s%S]-)</a>") do
-            local href = Util.getAttribute(anchor_attrs, "href")
-            local chapter_url = Util.absoluteUrl(site, href)
-            if chapter_url and chapter_url:find(base_slug, 1, true) then
-                local lurl = (chapter_url or ""):lower()
-                if lurl:find("%-chap%-") or lurl:find("chapter") or lurl:find("chuong") then
-                    table.insert(chapters, {
-                        title = Util.stripTags(anchor_html),
-                        url = chapter_url,
-                        source_id = self.id,
-                        story_url = story.url,
-                        kind = self.kind,
-                    })
-                end
-            end
+            addChapter(anchor_attrs, anchor_html)
+        end
+    end
+
+    -- Giao diện mới: mỗi chương là link trong một khối item-name (chỉ 100 chương
+    -- mới nhất có class chapter-name). Không quét cả trang: nút "Đọc từ đầu" phía
+    -- trên cũng trỏ tới chương 1 và sẽ chiếm chỗ của chương 1 ở đầu danh sách.
+    if #chapters == 0 then
+        for anchor_attrs, anchor_html in html:gmatch('class="item%-name"[^>]*>%s*<a([^>]*)>([%s%S]-)</a>') do
+            addChapter(anchor_attrs, anchor_html)
         end
     end
 
@@ -363,20 +381,7 @@ function Source:parseStoryPage(html, story)
         local list_html = html:match('<div[^>]-class="[^"]*list_chapter[^"]*"[^>]*>([%s%S]-)</div>%s*</div>%s*<div[^>]-id="ad_info"')
             or html
         for anchor_attrs, anchor_html in list_html:gmatch("<a([^>]*)>([%s%S]-)</a>") do
-            local href = Util.getAttribute(anchor_attrs, "href")
-            local chapter_url = Util.absoluteUrl(site, href)
-            if chapter_url and chapter_url:find(base_slug, 1, true) then
-                local lurl = (chapter_url or ""):lower()
-                if lurl:find("%-chap%-") or lurl:find("chapter") or lurl:find("chuong") then
-                    table.insert(chapters, {
-                        title = Util.stripTags(anchor_html),
-                        url = chapter_url,
-                        source_id = self.id,
-                        story_url = story.url,
-                        kind = self.kind,
-                    })
-                end
-            end
+            addChapter(anchor_attrs, anchor_html)
         end
     end
 
